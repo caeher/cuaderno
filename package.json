@@ -12,6 +12,7 @@
     "convex:codegen": "convex codegen",
     "convex:export": "convex export",
     "test:contracts": "tsx scratch/run-contract-verification.ts",
+    "test:listing-pagination": "tsx scratch/test-listing-pagination.ts",
     "test:scheduled-publication": "tsx scratch/test-scheduled-publication.ts",
     "test:user-profile-security": "tsx scratch/test-users-update-security.ts",
     "test:custom-domains": "tsx scratch/test-custom-domains.ts",
