@@ -64,3 +64,11 @@ En cada push a la rama principal (`main`):
 2. `pnpm convex:codegen`
 3. `pnpm convex:deploy` (con variable `CONVEX_DEPLOY_KEY` configurada en CI)
 4. `pnpm build`
+
+---
+
+## 6. Publicación programada
+
+El cron `publish-due-scheduled-posts` vive en `convex/crons.ts` y llama a la mutación interna `posts.publishDueScheduledPosts`. Precisión, zona horaria, lotes y registros heredados: `docs/scheduled-publication.md`.
+
+No hace falta un despliegue manual aparte del pipeline de esta rama: el cron entra en el backend cuando Convex recibe el código. No ejecutes `convex deploy` a mano desde un entorno de desarrollo.

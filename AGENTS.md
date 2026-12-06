@@ -121,6 +121,7 @@ pnpm convex:dev          # solo backend
 pnpm convex:codegen
 pnpm setup:clerk-convex
 pnpm test:contracts
+pnpm test:scheduled-publication
 pnpm test:ai
 pnpm test:narration
 ```
@@ -133,6 +134,7 @@ Verificación ad hoc: `scratch/*.ts` vía `tsx`. No es la carpeta de producto.
 |---|---|
 | Composer / OpenAI | `docs/composer-plan.md`, `docs/ai-platform-runbook.md`, `docs/ai-data-retention-policy.md` |
 | Schema e índices | `docs/convex-schema-architecture.md` |
+| Publicación programada | `docs/scheduled-publication.md` |
 | Ops Convex | `docs/convex-operations-runbook.md` |
 | Narración | `docs/vapi-narration-operations-guide.md`, `docs/vapi-narration-privacy-and-retention-policy.md` |
 | Migración legacy | `docs/migration-runbook.md` |

@@ -59,7 +59,8 @@ Taxonomías asignables a publicaciones por tenant u organización.
 
 ### 2.3 `posts`
 Artículos y publicaciones del blog.
-- **Campos Principales**: `title`, `slug`, `excerpt`, `content`, `coverUrl?`, `tags: string[]`, `status: "draft" | "published" | "scheduled"`, `publishedAt?`, `updatedAt`, `scheduledFor?`.
+- **Campos Principales**: `title`, `slug`, `excerpt`, `content`, `coverUrl?`, `tags: string[]`, `status: "draft" | "published" | "scheduled"`, `publishedAt?`, `updatedAt`, `scheduledFor?`, `scheduledTimeZone?`.
+- **Programación**: `scheduledFor` es un instante UTC canónico. El cron `publish-due-scheduled-posts` publica vencidos por el índice `by_status_and_scheduledFor`. Detalle operativo: `docs/scheduled-publication.md`.
 - **Métricas**: `readingTimeMinutes`, `views`, `likes`, `comments`, `featured`.
 - **Compatibilidad y Almacenamiento**: `designData?` (deprecated), `editorMode?` (`"notion" | "elementor"`), `contentStorageId?: Id<"_storage">` (salvaguarda para contenidos >500 KB).
 
@@ -95,6 +96,7 @@ Plantillas visuales modulares para personalización de páginas por tenant.
 | Ruta / Caso de Uso | Operación | Colección | Índice Convex Utilizado | Justificación y Filtro |
 | :--- | :--- | :--- | :--- | :--- |
 | **Página Principal / Feed Público** (`/`, `/explorar`) | `list` / `getPublished` | `posts` | `by_status` | Agrega publicaciones públicas de varios tenants y devuelve una proyección mínima. |
+| **Publicación programada** | `publishDueScheduledPosts` | `posts` | `by_status_and_scheduledFor` | Toma un lote de `status == "scheduled"` con `scheduledFor <= now`. La función es interna. |
 | **Posts Destacados** (Home / Widgets) | `getFeaturedPosts` | `posts` | `by_status_and_featured` | Filtra `status == "published"` y `featured == true`. |
 | **Lectura legacy de Post** (`/post/[slug]`) | `getBySlug` | `posts` | `by_slug` | Solo resuelve si existe exactamente un post publicado con ese slug; los slugs ambiguos devuelven no encontrado. |
 | **Lectura de Post por Tenant** (`/[tenant]/post/[slug]`) | `getBySlugAndTenantSlug` | `users`, `posts` | `by_username`, `by_public_tenant_id`, `by_tenant_and_slug`, `by_org_and_slug` | Primero valida el perfil público y su ID canónico (incluida la asociación organizacional); después exige estado `published`. Slugs ambiguos no eligen un resultado. |
