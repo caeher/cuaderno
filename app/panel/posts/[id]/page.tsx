@@ -25,6 +25,7 @@ export default async function EditPostPage({ params }: { params: Promise<{ id: s
       allTags={tags}
       allCategories={categories}
       userRole={currentUser?.role || "owner"}
+      defaultTimeZone={currentUser?.timezone}
     />
   )
 }

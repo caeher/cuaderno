@@ -23,7 +23,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import type { Category, Post, PostStatus, Tag } from "@/lib/domain/entities"
-import { formatCompactNumber, formatShortDate } from "@/lib/format"
+import { formatCompactNumber, formatDateTime, formatShortDate } from "@/lib/format"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -589,6 +589,12 @@ export function PostsDataTable({
                         {post.excerpt && (
                           <span className="text-xs text-muted-foreground truncate">{post.excerpt}</span>
                         )}
+                        {post.status === "scheduled" && post.scheduledFor ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <Clock className="size-3 shrink-0" />
+                            {formatDateTime(post.scheduledFor, post.scheduledTimeZone ?? undefined)}
+                          </span>
+                        ) : null}
                         {post.tags.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1">
                             {post.tags.slice(0, 3).map((tagSlug) => (
@@ -639,9 +645,6 @@ export function PostsDataTable({
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => handleChangeStatus(post.id, "draft")}>
                             Borrador
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => handleChangeStatus(post.id, "scheduled")}>
-                            Programado
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -741,6 +744,12 @@ export function PostsDataTable({
                   <CardDescription className="line-clamp-2 text-xs mt-1">
                     {post.excerpt || "Sin resumen"}
                   </CardDescription>
+                  {post.status === "scheduled" && post.scheduledFor ? (
+                    <p className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Clock className="size-3 shrink-0" />
+                      {formatDateTime(post.scheduledFor, post.scheduledTimeZone ?? undefined)}
+                    </p>
+                  ) : null}
                 </CardHeader>
                 <CardContent className="pt-0">
                   <div className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">

@@ -12,9 +12,18 @@ import { CategorySelect } from "@/components/forms/category-select"
 import { TagMultiSelect } from "@/components/forms/tag-multi-select"
 import { EditorHeaderFields } from "@/components/admin/editor/editor-header-fields"
 import { EditorActionBar } from "@/components/admin/editor/editor-action-bar"
+import { SchedulePublicationFields } from "@/components/admin/editor/schedule-publication-fields"
 import { PostNarrationManager } from "@/components/admin/editor/post-narration-manager"
 import { RichTextEditor } from "@/components/admin/tiptap/rich-text-editor"
 import { Input } from "@/components/ui/input"
+import {
+  canonicalizeUtcInstant,
+  formatScheduledPublication,
+  isValidTimeZone,
+  utcInstantToZonedLocal,
+  zonedLocalErrorMessage,
+  zonedLocalToUtcInstant,
+} from "@/lib/domain/scheduled-publication"
 
 export interface PostEditorProps {
   mode: "create" | "edit"
@@ -22,6 +31,7 @@ export interface PostEditorProps {
   allTags: Tag[]
   allCategories?: Category[]
   userRole?: "owner" | "admin"
+  defaultTimeZone?: string
 }
 
 export function PostEditor({
@@ -30,6 +40,7 @@ export function PostEditor({
   allTags,
   allCategories = [],
   userRole = "owner",
+  defaultTimeZone,
 }: PostEditorProps) {
   const router = useRouter()
   const [title, setTitle] = React.useState(initialPost?.title ?? "")
@@ -44,6 +55,9 @@ export function PostEditor({
   const [tagsList, setTagsList] = React.useState<Tag[]>(allTags)
   const [selectedTags, setSelectedTags] = React.useState<string[]>(initialPost?.tags ?? [])
   const [status, setStatus] = React.useState<PostStatus>(initialPost?.status ?? "draft")
+  const [scheduleSeed] = React.useState(() => initialSchedule(initialPost, defaultTimeZone))
+  const [scheduledLocal, setScheduledLocal] = React.useState(scheduleSeed.local)
+  const [timeZone, setTimeZone] = React.useState(scheduleSeed.zone)
   const [isFeatured, setIsFeatured] = React.useState<boolean>(initialPost?.featured ?? false)
   const [isSaving, setIsSaving] = React.useState(false)
   const [isCustomSlug, setIsCustomSlug] = React.useState(false)
@@ -56,8 +70,29 @@ export function PostEditor({
     return { wordCount: words, readingTimeMinutes: time }
   }, [content])
 
+  const schedulePreview = React.useMemo(() => {
+    if (!scheduledLocal.trim()) {
+      return { ok: false as const, message: "Indica la fecha y la hora de publicación." }
+    }
+    const converted = zonedLocalToUtcInstant(scheduledLocal, timeZone)
+    if (!converted.ok) {
+      return { ok: false as const, message: zonedLocalErrorMessage(converted.reason) }
+    }
+    return {
+      ok: true as const,
+      utcInstant: converted.utcInstant,
+      message: formatScheduledPublication(converted.utcInstant, timeZone) ?? converted.utcInstant,
+    }
+  }, [scheduledLocal, timeZone])
+
+  const legacySchedule = Boolean(initialPost?.scheduledFor) && !canonicalizeUtcInstant(initialPost?.scheduledFor ?? "")
+
   async function handleSave(overrideStatus?: PostStatus) {
     const targetStatus = overrideStatus || status
+    if (targetStatus === "scheduled" && !schedulePreview.ok) {
+      toast.error(schedulePreview.message)
+      return
+    }
     try {
       setIsSaving(true)
       const res = await savePostAction({
@@ -70,6 +105,8 @@ export function PostEditor({
         categoryId: selectedCategoryId,
         tags: selectedTags,
         status: targetStatus,
+        scheduledFor: targetStatus === "scheduled" && schedulePreview.ok ? schedulePreview.utcInstant : undefined,
+        scheduledTimeZone: targetStatus === "scheduled" ? timeZone : undefined,
         featured: isFeatured,
         editorMode: "notion",
       })
@@ -82,7 +119,8 @@ export function PostEditor({
             ? "Post programado"
             : "Borrador guardado",
           {
-            description: title || "Sin título",
+            description:
+              targetStatus === "scheduled" && schedulePreview.ok ? schedulePreview.message : title || "Sin título",
           }
         )
         router.push("/panel/posts")
@@ -109,11 +147,28 @@ export function PostEditor({
           isFeatured={isFeatured}
           onToggleFeatured={() => setIsFeatured(!isFeatured)}
           isSaving={isSaving}
+          canSchedule={schedulePreview.ok}
           onSave={() => handleSave(status)}
         />
       </AdminTopbar>
 
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-6 md:p-8">
+        {status === "scheduled" ? (
+          <SchedulePublicationFields
+            localDateTime={scheduledLocal}
+            timeZone={timeZone}
+            onLocalDateTimeChange={setScheduledLocal}
+            onTimeZoneChange={setTimeZone}
+            message={schedulePreview.message}
+            invalid={!schedulePreview.ok && scheduledLocal.trim() !== ""}
+            legacyWarning={
+              legacySchedule && !schedulePreview.ok
+                ? "La fecha guardada no es un instante UTC, así que no se publicará sola. Elige fecha y zona para reemplazarla."
+                : null
+            }
+          />
+        ) : null}
+
         {/* Cover Image */}
         <CoverImagePicker value={coverUrl} onChange={setCoverUrl} aspectRatio="3/1" />
 
@@ -210,5 +265,16 @@ export function PostEditor({
       </div>
     </div>
   )
+}
+
+function initialSchedule(post: Post | undefined, accountTimeZone: string | undefined) {
+  const zone =
+    post?.scheduledTimeZone && isValidTimeZone(post.scheduledTimeZone)
+      ? post.scheduledTimeZone
+      : accountTimeZone && isValidTimeZone(accountTimeZone)
+        ? accountTimeZone
+        : "UTC"
+  const local = post?.scheduledFor ? utcInstantToZonedLocal(post.scheduledFor, zone) ?? "" : ""
+  return { zone, local }
 }
 

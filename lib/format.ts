@@ -30,6 +30,7 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = [
   { value: "America/Sao_Paulo", label: "São Paulo / Brasil", offset: "UTC-03:00", group: "América Latina" },
   { value: "America/Caracas", label: "Caracas / Venezuela", offset: "UTC-04:00", group: "América Latina" },
   { value: "America/Montevideo", label: "Montevideo / Uruguay", offset: "UTC-03:00", group: "América Latina" },
+  { value: "America/El_Salvador", label: "El Salvador", offset: "UTC-06:00", group: "América Latina" },
   { value: "America/Guatemala", label: "Guatemala", offset: "UTC-06:00", group: "América Latina" },
   { value: "America/Costa_Rica", label: "San José / Costa Rica", offset: "UTC-06:00", group: "América Latina" },
   { value: "America/Panama", label: "Ciudad de Panamá / Panamá", offset: "UTC-05:00", group: "América Latina" },
