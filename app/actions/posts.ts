@@ -25,6 +25,8 @@ export async function savePostAction(data: {
   coverUrl?: string | null
   tags: string[]
   status: PostStatus
+  scheduledFor?: string
+  scheduledTimeZone?: string
   featured?: boolean
   designData?: string | null
   editorMode?: "notion" | "elementor"
@@ -44,6 +46,8 @@ export async function savePostAction(data: {
       coverUrl: data.coverUrl || null,
       tags: data.tags,
       status: data.status,
+      scheduledFor: data.scheduledFor,
+      scheduledTimeZone: data.scheduledTimeZone,
       featured: data.featured,
       designData: data.designData !== undefined ? data.designData : undefined,
       editorMode: data.editorMode !== undefined ? data.editorMode : undefined,
@@ -62,6 +66,8 @@ export async function savePostAction(data: {
       coverUrl: data.coverUrl || null,
       tags: data.tags,
       status: data.status,
+      scheduledFor: data.scheduledFor,
+      scheduledTimeZone: data.scheduledTimeZone,
       featured: data.featured ?? false,
       designData: data.designData ?? null,
       editorMode: data.editorMode ?? "notion",

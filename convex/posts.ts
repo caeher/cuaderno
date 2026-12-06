@@ -1,8 +1,13 @@
 import { v } from "convex/values"
-import { mutation, query, type QueryCtx } from "./_generated/server"
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
 import { assertCanManageResource, requireTenantAuth, type AuthenticatedTenantIdentity } from "./lib/auth"
-import { calculateReadingTime, findDocById, getCurrentIsoDate } from "./lib/helpers"
+import { calculateReadingTime, findDocById, getCurrentIsoDate, getCurrentIsoTimestamp } from "./lib/helpers"
+import { publishDueScheduledPostsHandler } from "./lib/scheduledPublication"
+import {
+  resolveScheduleForStatus,
+  scheduledWriteErrorMessage,
+} from "../lib/domain/scheduled-publication"
 import { assertCanReadEditorialPost, canReadEditorialPost } from "./lib/post-access"
 import {
   adjustCategoryPostCount,
@@ -71,6 +76,7 @@ const postDocValidator = v.object({
   publishedAt: v.optional(v.string()),
   updatedAt: v.string(),
   scheduledFor: v.optional(v.string()),
+  scheduledTimeZone: v.optional(v.string()),
   readingTimeMinutes: v.number(),
   views: v.number(),
   likes: v.number(),
@@ -963,6 +969,7 @@ export const create = mutation({
     tags: v.array(v.string()),
     status: v.union(v.literal("draft"), v.literal("published"), v.literal("scheduled")),
     scheduledFor: v.optional(v.string()),
+    scheduledTimeZone: v.optional(v.string()),
     readingTimeMinutes: v.optional(v.number()),
     featured: v.optional(v.boolean()),
     designData: v.optional(v.union(v.string(), v.null())),
@@ -975,6 +982,8 @@ export const create = mutation({
       organizationId: args.organizationId,
       tenantId: args.tenantId || identity.tenantId
     })
+    const schedule = resolveScheduleForStatus(args.status, args.scheduledFor, args.scheduledTimeZone)
+    if (!schedule.ok) throw new Error(scheduledWriteErrorMessage(schedule.error))
 
     const now = getCurrentIsoDate()
     const readingTime = args.readingTimeMinutes || calculateReadingTime(args.content)
@@ -1025,7 +1034,8 @@ export const create = mutation({
       status: args.status,
       publishedAt: args.status === "published" ? now : undefined,
       updatedAt: now,
-      scheduledFor: args.scheduledFor,
+      scheduledFor: schedule.action === "set" ? schedule.scheduledFor : undefined,
+      scheduledTimeZone: schedule.action === "set" ? schedule.scheduledTimeZone : undefined,
       readingTimeMinutes: readingTime,
       views: 0,
       likes: 0,
@@ -1061,6 +1071,7 @@ export const update = mutation({
     tags: v.optional(v.array(v.string())),
     status: v.optional(v.union(v.literal("draft"), v.literal("published"), v.literal("scheduled"))),
     scheduledFor: v.optional(v.string()),
+    scheduledTimeZone: v.optional(v.string()),
     readingTimeMinutes: v.optional(v.number()),
     featured: v.optional(v.boolean()),
     views: v.optional(v.number()),
@@ -1122,7 +1133,20 @@ export const update = mutation({
         updates.publishedAt = now
       }
     }
-    if (args.scheduledFor !== undefined) updates.scheduledFor = args.scheduledFor
+    const nextStatus = args.status ?? post.status
+    const schedule = resolveScheduleForStatus(
+      nextStatus,
+      args.scheduledFor !== undefined ? args.scheduledFor : post.scheduledFor,
+      args.scheduledTimeZone !== undefined ? args.scheduledTimeZone : post.scheduledTimeZone
+    )
+    if (!schedule.ok) throw new Error(scheduledWriteErrorMessage(schedule.error))
+    if (schedule.action === "set") {
+      updates.scheduledFor = schedule.scheduledFor
+      updates.scheduledTimeZone = schedule.scheduledTimeZone
+    } else if (post.scheduledFor !== undefined || post.scheduledTimeZone !== undefined) {
+      updates.scheduledFor = undefined
+      updates.scheduledTimeZone = undefined
+    }
     if (args.featured !== undefined) updates.featured = args.featured
     if (args.views !== undefined) updates.views = args.views
     if (args.likes !== undefined) updates.likes = args.likes
@@ -1206,4 +1230,24 @@ export const remove = mutation({
     await ctx.db.delete(post._id)
     return true
   }
+})
+
+/**
+ * El cron de `convex/crons.ts` es el único llamador previsto.
+ * Es internal: el cliente no puede adelantar ni repetir la publicación.
+ * `now` existe para pruebas con reloj controlado; el cron no lo envía.
+ */
+export const publishDueScheduledPosts = internalMutation({
+  args: { now: v.optional(v.string()) },
+  returns: v.object({
+    scanned: v.number(),
+    published: v.number(),
+    skippedInvalid: v.number(),
+    hasMore: v.boolean(),
+  }),
+  handler: async (ctx, args) => {
+    return await publishDueScheduledPostsHandler(ctx, {
+      now: args.now ?? getCurrentIsoTimestamp(),
+    })
+  },
 })

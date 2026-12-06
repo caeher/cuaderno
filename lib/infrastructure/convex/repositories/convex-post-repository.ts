@@ -21,6 +21,8 @@ export function toConvexPostUpdateArgs(id: string, input: UpdatePostInput) {
     coverUrl?: string | null
     tags?: string[]
     status?: PostStatus
+    scheduledFor?: string
+    scheduledTimeZone?: string
     readingTimeMinutes?: number
     featured?: boolean
     views?: number
@@ -39,6 +41,10 @@ export function toConvexPostUpdateArgs(id: string, input: UpdatePostInput) {
   if (input.coverUrl !== undefined) args.coverUrl = input.coverUrl
   if (input.tags !== undefined) args.tags = input.tags
   if (input.status !== undefined) args.status = input.status
+  if (input.scheduledFor !== undefined && input.scheduledFor !== null) args.scheduledFor = input.scheduledFor
+  if (input.scheduledTimeZone !== undefined && input.scheduledTimeZone !== null) {
+    args.scheduledTimeZone = input.scheduledTimeZone
+  }
   if (input.readingTimeMinutes !== undefined) args.readingTimeMinutes = input.readingTimeMinutes
   if (input.featured !== undefined) args.featured = input.featured
   if (input.views !== undefined) args.views = input.views
@@ -143,6 +149,8 @@ export class ConvexPostRepository implements PostRepository {
       coverUrl: input.coverUrl ?? null,
       tags: input.tags,
       status: input.status,
+      scheduledFor: input.scheduledFor ?? undefined,
+      scheduledTimeZone: input.scheduledTimeZone ?? undefined,
       readingTimeMinutes: input.readingTimeMinutes,
       featured: input.featured,
       designData: input.designData ?? null,
