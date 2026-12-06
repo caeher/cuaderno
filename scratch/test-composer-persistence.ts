@@ -5,6 +5,9 @@
  *   pnpm tsx scratch/test-composer-persistence.ts
  */
 
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   computeComposerJobIdempotencyKey,
   type ComposerBrief,
@@ -18,6 +21,8 @@ import {
   nextAfterSuccessfulResearch,
   type ComposerSessionStatus as StateStatus,
 } from "../convex/lib/composerState"
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 
 let totalPassed = 0
 let totalFailed = 0
@@ -646,6 +651,26 @@ async function runPersistenceTests() {
   assert(db.artifacts.has(art2Id) === false, "Artefactos eliminados en cascada")
   assert(db.storageBlobs.has(storageBlobId) === false, "Blob de storage eliminado antes del documento")
   assert(db.posts.has(post1Id) === true, "El post en borrador del usuario permanece intacto tras la purga")
+
+  const cronSource = readFileSync(join(root, "convex/crons.ts"), "utf8")
+  assert(
+    cronSource.includes("internal.composer.purgeExpiredSessions"),
+    "El cron de retención llama a la mutación interna"
+  )
+  assert(cronSource.includes("hourUTC: 4"), "La purga corre a las 04:00 UTC")
+  assert(cronSource.includes("limit: 50"), "La purga pide lotes de 50")
+  assert(!cronSource.includes("api.composer"), "El cron no apunta a la API pública")
+
+  const composerSource = readFileSync(join(root, "convex/composer.ts"), "utf8")
+  const purgeBody = composerSource.slice(composerSource.indexOf("export const purgeExpiredSessions"))
+  assert(purgeBody.includes('withIndex("by_expires"'), "La purga lee por el índice by_expires")
+  assert(!purgeBody.includes(".filter("), "La purga no recorre la tabla con filter")
+
+  const schemaSource = readFileSync(join(root, "convex/schema.ts"), "utf8")
+  assert(
+    schemaSource.includes('.index("by_expires", ["expiresAt"])'),
+    "composerSessions indexa expiresAt"
+  )
 
   console.log("\n===================================================================")
   console.log(`Resultado: ${totalPassed} pass, ${totalFailed} fail`)
