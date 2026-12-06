@@ -1084,7 +1084,7 @@ export const purgeExpiredSessions = internalMutation({
 
     const candidatas = await ctx.db
       .query("composerSessions")
-      .filter((q) => q.lt(q.field("expiresAt"), now))
+      .withIndex("by_expires", (q) => q.lt("expiresAt", now))
       .take(limite)
 
     let borradas = 0

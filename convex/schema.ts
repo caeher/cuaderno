@@ -398,7 +398,8 @@ export default defineSchema({
   })
     .index("by_tenant", ["tenantId"])
     .index("by_tenant_and_status", ["tenantId", "status"])
-    .index("by_tenant_and_updated", ["tenantId", "updatedAt"]),
+    .index("by_tenant_and_updated", ["tenantId", "updatedAt"])
+    .index("by_expires", ["expiresAt"]),
 
   /**
    * Colección: ComposerMessages (turnos de la conversación)

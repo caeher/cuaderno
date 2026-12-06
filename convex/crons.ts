@@ -11,4 +11,12 @@ crons.interval(
   {}
 )
 
+// Sesiones terminales de Composer con más de 90 días. No toca los posts.
+crons.daily(
+  "purge-expired-composer-sessions",
+  { hourUTC: 4, minuteUTC: 0 },
+  internal.composer.purgeExpiredSessions,
+  { limit: 50 }
+)
+
 export default crons
