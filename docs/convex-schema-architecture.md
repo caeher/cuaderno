@@ -95,7 +95,7 @@ Plantillas visuales modulares para personalización de páginas por tenant.
 
 | Ruta / Caso de Uso | Operación | Colección | Índice Convex Utilizado | Justificación y Filtro |
 | :--- | :--- | :--- | :--- | :--- |
-| **Página Principal / Feed Público** (`/`, `/explorar`) | `list` / `getPublished` | `posts` | `by_status` | Agrega publicaciones públicas de varios tenants y devuelve una proyección mínima. |
+| **Página Principal / Feed Público** (`/`, `/explorar`) | `list` / `getPublished` | `posts` | `by_status_and_publishedAt` | Página acotada del feed global publicado. Etiqueta, categoría y texto filtran sobre ese índice, sin cargar la tabla. |
 | **Publicación programada** | `publishDueScheduledPosts` | `posts` | `by_status_and_scheduledFor` | Toma un lote de `status == "scheduled"` con `scheduledFor <= now`. La función es interna. |
 | **Posts Destacados** (Home / Widgets) | `getFeaturedPosts` | `posts` | `by_status_and_featured` | Filtra `status == "published"` y `featured == true`. |
 | **Lectura legacy de Post** (`/post/[slug]`) | `getBySlug` | `posts` | `by_slug` | Solo resuelve si existe exactamente un post publicado con ese slug; los slugs ambiguos devuelven no encontrado. |
@@ -140,16 +140,12 @@ export const getPostWithDetails = query({
 
     if (!post || post.status !== "published") return null;
 
-    const [author, comments, category] = await Promise.all([
+    const [author, category] = await Promise.all([
       ctx.db
         .query("users")
         .withIndex("by_clerk_user_id", (q) => q.eq("clerkUserId", post.authorId))
         .first()
         .then(async (u) => u || (post.authorDocId ? ctx.db.get(post.authorDocId) : null)),
-      ctx.db
-        .query("comments")
-        .withIndex("by_post", (q) => q.eq("postId", post._id))
-        .collect(),
       post.categoryDocId
         ? ctx.db.get(post.categoryDocId)
         : post.categoryId
@@ -160,7 +156,8 @@ export const getPostWithDetails = query({
         : null,
     ]);
 
-    return { post, author, comments, category };
+    // comments se pagina por by_post_doc y by_post; no se recorre la colección.
+    return { post, author, category };
   },
 });
 ```
