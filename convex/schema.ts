@@ -215,6 +215,7 @@ export default defineSchema({
     publishedAt: v.optional(v.string()),
     updatedAt: v.string(),
     scheduledFor: v.optional(v.string()),
+    scheduledTimeZone: v.optional(v.string()),
     readingTimeMinutes: v.number(),
     views: v.number(),
     likes: v.number(),
@@ -231,6 +232,7 @@ export default defineSchema({
     .index("by_tenant_and_slug", ["tenantId", "slug"])
     .index("by_org_and_slug", ["organizationId", "slug"])
     .index("by_status", ["status"])
+    .index("by_status_and_scheduledFor", ["status", "scheduledFor"])
     .index("by_status_and_publishedAt", ["status", "publishedAt"])
     .index("by_status_and_featured", ["status", "featured", "publishedAt"])
     .index("by_author", ["authorId"])

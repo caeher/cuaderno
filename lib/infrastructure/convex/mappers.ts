@@ -140,6 +140,8 @@ export function convexDocToPost(doc: any): Post {
     status: (doc.status as PostStatus) || "draft",
     publishedAt: doc.publishedAt || null,
     updatedAt: doc.updatedAt,
+    scheduledFor: doc.scheduledFor || null,
+    scheduledTimeZone: doc.scheduledTimeZone || null,
     readingTimeMinutes: doc.readingTimeMinutes || 1,
     views: doc.views || 0,
     likes: doc.likes || 0,

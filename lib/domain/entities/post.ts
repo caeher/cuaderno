@@ -21,6 +21,10 @@ export interface Post {
   status: PostStatus
   publishedAt: string | null
   updatedAt: string
+  /** Instante UTC canónico. Solo el editor y el cron lo interpretan. */
+  scheduledFor?: string | null
+  /** Zona IANA usada para mostrar `scheduledFor` en el editor. */
+  scheduledTimeZone?: string | null
   readingTimeMinutes: number
   views: number
   likes: number
@@ -39,7 +43,7 @@ export interface Post {
  */
 export type PublishedPost = Omit<
   Post,
-  "status" | "organizationId" | "designData" | "editorMode" | "authorId"
+  "status" | "organizationId" | "designData" | "editorMode" | "authorId" | "scheduledFor" | "scheduledTimeZone"
 > & {
   status: "published"
   author: PublicAuthor
@@ -58,6 +62,8 @@ export interface CreatePostInput {
   coverUrl?: string | null
   tags: string[]
   status: PostStatus
+  scheduledFor?: string | null
+  scheduledTimeZone?: string | null
   readingTimeMinutes?: number
   featured?: boolean
   designData?: string | null
@@ -74,6 +80,8 @@ export interface UpdatePostInput {
   coverUrl?: string | null
   tags?: string[]
   status?: PostStatus
+  scheduledFor?: string | null
+  scheduledTimeZone?: string | null
   readingTimeMinutes?: number
   featured?: boolean
   views?: number
