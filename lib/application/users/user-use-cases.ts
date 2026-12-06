@@ -1,18 +1,31 @@
 import type { AuthorWithStats, PublishedPost, UpdateUserInput, User } from "@/lib/domain/entities"
+import type { PageResult } from "@/lib/domain/pagination"
 import { categoryRepository, postRepository, userRepository } from "@/lib/infrastructure/repositories"
 
-export async function getAllAuthorsWithStats(): Promise<AuthorWithStats[]> {
-  const authors = await userRepository.findAllPublic()
-  const posts = await postRepository.findPublished()
-
-  return authors.map((author) => {
-    const authorPosts = posts.filter((post) => post.author.username === author.username)
-    return {
-      ...author,
-      totalViews: authorPosts.reduce((sum, p) => sum + p.views, 0),
-      totalLikes: authorPosts.reduce((sum, p) => sum + p.likes, 0),
+async function publishedTotals(username: string) {
+  let cursor: string | null = null
+  let totalViews = 0
+  let totalLikes = 0
+  for (;;) {
+    const page = await postRepository.findPublishedByAuthorUsernamePage(username, { cursor, pageSize: 50 })
+    for (const post of page.items) {
+      totalViews += post.views
+      totalLikes += post.likes
     }
-  })
+    if (page.isDone) return { totalViews, totalLikes }
+    if (!page.continueCursor) throw new Error("La paginación del autor no puede avanzar.")
+    cursor = page.continueCursor
+  }
+}
+
+export async function getAllAuthorsWithStats(): Promise<AuthorWithStats[]> {
+  const authors = await userRepository.findPublicPage({ pageSize: 12 })
+  return Promise.all(
+    authors.items.map(async (author) => ({
+      ...author,
+      ...(await publishedTotals(author.username)),
+    }))
+  )
 }
 
 /**
@@ -72,30 +85,32 @@ export async function resolveClerkTenantId(): Promise<string | null> {
   return session.orgId ?? session.userId
 }
 
-export async function getAuthorProfile(username: string): Promise<{
+export async function getAuthorProfile(username: string, cursor?: string | null): Promise<{
   author: AuthorWithStats
   posts: PublishedPost[]
+  postPage: PageResult<PublishedPost>
 } | null> {
   const author = await userRepository.findPublicByUsername(username)
   if (!author) return null
 
-  const [posts, categories] = await Promise.all([
-    postRepository.findPublishedByAuthorUsername(username),
-    categoryRepository.findAll(),
+  const [postPage, totals] = await Promise.all([
+    postRepository.findPublishedByAuthorUsernamePage(username, { cursor, pageSize: 12 }),
+    publishedTotals(username),
   ])
-  const catMap = new Map(categories.map((c) => [c.id, c]))
-
-  const totalViews = posts.reduce((sum, p) => sum + p.views, 0)
-  const totalLikes = posts.reduce((sum, p) => sum + p.likes, 0)
-
-  const enrichedPosts = posts.map((p) => ({
-    ...p,
-    category: p.categoryId ? catMap.get(p.categoryId) ?? null : null,
-  }))
+  const categories = await Promise.all(
+    [...new Set(postPage.items.map((post) => post.categoryId).filter((id): id is string => Boolean(id)))].map((id) =>
+      categoryRepository.findById(id)
+    )
+  )
+  const catMap = new Map(categories.filter((category) => category !== null).map((category) => [category.id, category]))
 
   return {
-    author: { ...author, totalViews, totalLikes },
-    posts: enrichedPosts.sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? "")),
+    author: { ...author, ...totals },
+    posts: postPage.items.map((post) => ({
+      ...post,
+      category: post.categoryId ? catMap.get(post.categoryId) ?? null : null,
+    })),
+    postPage,
   }
 }
 

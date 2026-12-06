@@ -97,7 +97,7 @@ export default async function PostPage({ params }: PostPageProps) {
 
         <Separator className="my-10" />
         <AuthorBioCard author={author} />
-        <PostCommentsSection comments={comments} postId={post.id} postSlug={post.slug} />
+        <PostCommentsSection comments={comments} postId={post.id} postSlug={post.slug} commentCount={post.comments} />
         <RelatedPostsSection posts={relatedPosts} />
       </ArticleContainer>
     </>

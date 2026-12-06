@@ -14,11 +14,13 @@ import { constructSiteMetadata } from "@/lib/seo/metadata"
 import { buildTenantUrl } from "@/lib/tenant-utils"
 import { AuthorHeroCover, AuthorProfileHeader } from "@/components/site/authors"
 import { AuthorTimeline } from "@/components/site/posts"
+import { ListingCursorPager } from "@/components/listing/listing-cursor-pager"
 import { TenantSlotRenderer } from "@/components/site/tenant-slot-renderer"
 import type { HomeSlotContext } from "@/lib/domain/template-schema"
 
 interface TenantHomePageProps {
   params: Promise<{ tenant: string }>
+  searchParams: Promise<{ cursor?: string }>
 }
 
 export async function generateMetadata({ params }: TenantHomePageProps): Promise<Metadata> {
@@ -47,9 +49,10 @@ export async function generateMetadata({ params }: TenantHomePageProps): Promise
   })
 }
 
-export default async function TenantHomePage({ params }: TenantHomePageProps) {
+export default async function TenantHomePage({ params, searchParams }: TenantHomePageProps) {
   const { tenant } = await params
-  const data = await getTenantProfile(tenant)
+  const { cursor } = await searchParams
+  const data = await getTenantProfile(tenant, cursor)
 
   if (!data) {
     notFound()
@@ -57,7 +60,7 @@ export default async function TenantHomePage({ params }: TenantHomePageProps) {
 
   const reqHeaders = await headers()
   const isTenantHost = reqHeaders.get("x-is-subdomain") === "true"
-  const { author, posts } = data
+  const { author, posts, postPage } = data
 
   const [publishedTemplate, categories] = await Promise.all([
     getPublishedTemplateForTenantSlug(tenant),
@@ -81,7 +84,7 @@ export default async function TenantHomePage({ params }: TenantHomePageProps) {
     posts,
     featuredPost: posts.find((p) => p.featured) || posts[0] || null,
     categories,
-    totalPosts: posts.length,
+    totalPosts: author.postCount,
   }
 
   const classicFallback = (
@@ -89,7 +92,7 @@ export default async function TenantHomePage({ params }: TenantHomePageProps) {
       <AuthorHeroCover coverUrl={author.coverUrl} />
       <PageContainer size="md">
         <div id="autor">
-          <AuthorProfileHeader author={author} postsCount={posts.length} />
+          <AuthorProfileHeader author={author} postsCount={author.postCount} />
         </div>
         <div className="mt-8">
           <AuthorTimeline
@@ -97,6 +100,12 @@ export default async function TenantHomePage({ params }: TenantHomePageProps) {
             authorName={author.name}
             tenantSlug={isTenantHost ? undefined : tenant}
             tenantHost={isTenantHost}
+          />
+          <ListingCursorPager
+            pathname={isTenantHost ? "/" : `/${tenant}`}
+            searchParams={{}}
+            cursor={cursor}
+            continueCursor={postPage.continueCursor}
           />
         </div>
       </PageContainer>

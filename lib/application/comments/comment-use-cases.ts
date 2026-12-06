@@ -1,4 +1,5 @@
 import type { CreateCommentInput, EditorialComment, Post } from "@/lib/domain/entities"
+import type { PageResult } from "@/lib/domain/pagination"
 import { commentRepository, postRepository } from "@/lib/infrastructure/repositories"
 
 export async function addComment(input: CreateCommentInput) {
@@ -13,19 +14,29 @@ export async function getAllCommentsForAdmin(scope: {
   tenantId: string
   authorId: string
   tenantType: "organization" | "user"
+}, query?: {
+  postId?: string
+  text?: string
+  cursor?: string | null
+  direction?: "asc" | "desc"
 }): Promise<{
   comments: EditorialComment[]
+  commentPage: PageResult<EditorialComment>
   postMap: Map<string, Post>
   posts: Post[]
 }> {
-  const posts =
-    scope.tenantType === "organization"
-      ? await postRepository.findEditorialByOrganization(scope.tenantId)
-      : await postRepository.findEditorialByAuthorId(scope.authorId)
+  void scope
+  const commentPage = await commentRepository.findEditorialPage({
+    postId: query?.postId,
+    text: query?.text,
+    cursor: query?.cursor,
+    direction: query?.direction ?? "desc",
+    pageSize: 20,
+  })
+  const posts = (
+    await Promise.all([...new Set(commentPage.items.map((comment) => comment.postId))].map((id) => postRepository.findEditorialById(id)))
+  ).filter((post): post is Post => Boolean(post))
+  const postMap = new Map(posts.map((post) => [post.id, post]))
 
-  const postMap = new Map(posts.map((p) => [p.id, p]))
-  const commentLists = await Promise.all(posts.map((p) => commentRepository.findEditorialByPostId(p.id)))
-  const comments = commentLists.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-
-  return { comments, postMap, posts }
+  return { comments: commentPage.items, commentPage, postMap, posts }
 }

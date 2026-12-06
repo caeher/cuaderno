@@ -149,7 +149,7 @@ export default async function TenantPostPage({ params }: TenantPostPageProps) {
 
       <Separator className="my-10" />
       <AuthorBioCard author={author} />
-      <PostCommentsSection comments={comments} postId={post.id} postSlug={post.slug} />
+      <PostCommentsSection comments={comments} postId={post.id} postSlug={post.slug} commentCount={post.comments} />
       <RelatedPostsSection posts={relatedPosts} tenant={tenantAuthor} />
     </ArticleContainer>
   )

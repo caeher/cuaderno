@@ -24,10 +24,16 @@ export async function resolvePanelTenantScope(): Promise<PanelTenantScope> {
   }
 }
 
-export async function getPanelScopedData() {
+export async function getPanelScopedData(listing?: {
+  status?: "draft" | "published" | "scheduled"
+  text?: string
+  categoryId?: string
+  tag?: string
+  cursor?: string | null
+}) {
   const scope = await resolvePanelTenantScope()
   const [dashboard, categories, tags] = await Promise.all([
-    getDashboardData(scope),
+    getDashboardData(scope, listing),
     getCategoriesByOrganization(scope.tenantId),
     getTagsByOrganization(scope.tenantId),
   ])
@@ -35,8 +41,13 @@ export async function getPanelScopedData() {
   return { scope, dashboard, categories, tags }
 }
 
-export async function getPanelCommentsData() {
+export async function getPanelCommentsData(query?: {
+  postId?: string
+  text?: string
+  cursor?: string | null
+  direction?: "asc" | "desc"
+}) {
   const scope = await resolvePanelTenantScope()
-  const commentsData = await getAllCommentsForAdmin(scope)
+  const commentsData = await getAllCommentsForAdmin(scope, query)
   return { scope, ...commentsData }
 }

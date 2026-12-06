@@ -2,13 +2,14 @@ import type { Metadata } from "next"
 import { getAllCategories, getAllTags, getPublishedFeed } from "@/lib/application/blog-use-cases"
 import { PageContainer, PageHeader } from "@/components/layout"
 import { PostSearchFilter, PostGrid } from "@/components/site/posts"
+import { ListingCursorPager } from "@/components/listing/listing-cursor-pager"
 
 import { JsonLdScript } from "@/components/seo/json-ld-script"
 import { generateBreadcrumbsJsonLd } from "@/lib/seo/json-ld"
 import { constructSiteMetadata } from "@/lib/seo/metadata"
 
 interface ExplorarPageProps {
-  searchParams: Promise<{ tag?: string; category?: string; q?: string }>
+  searchParams: Promise<{ tag?: string; category?: string; q?: string; cursor?: string }>
 }
 
 export async function generateMetadata({ searchParams }: ExplorarPageProps): Promise<Metadata> {
@@ -36,9 +37,9 @@ export async function generateMetadata({ searchParams }: ExplorarPageProps): Pro
 }
 
 export default async function ExplorarPage({ searchParams }: ExplorarPageProps) {
-  const { tag, category, q } = await searchParams
-  const [posts, tags, categories] = await Promise.all([
-    getPublishedFeed({ tag, category, query: q }),
+  const { tag, category, q, cursor } = await searchParams
+  const [feed, tags, categories] = await Promise.all([
+    getPublishedFeed({ tag, category, query: q, cursor }),
     getAllTags(),
     getAllCategories(),
   ])
@@ -67,9 +68,15 @@ export default async function ExplorarPage({ searchParams }: ExplorarPageProps) 
             searchQuery={q}
           />
           <PostGrid
-            posts={posts}
+            posts={feed.items}
             emptyStatePreset="search"
             className="mt-6"
+          />
+          <ListingCursorPager
+            pathname="/explorar"
+            searchParams={{ tag, category, q }}
+            cursor={cursor}
+            continueCursor={feed.continueCursor}
           />
         </div>
       </PageContainer>

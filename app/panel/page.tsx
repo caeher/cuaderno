@@ -17,7 +17,7 @@ export default async function AdminDashboardPage() {
     <PanelPageLayout title="Panel Principal" action={<NewPostButton />}>
       <WelcomeHeader
         name={user.name}
-        totalPosts={posts.length}
+        totalPosts={stats.totalPostsCount}
         publishedPosts={stats.publishedCount}
       />
 

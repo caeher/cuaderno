@@ -6,27 +6,14 @@ import type {
   UpdateCategoryInput,
   UpdateTagInput,
 } from "@/lib/domain/entities"
-import { categoryRepository, postRepository, tagRepository } from "@/lib/infrastructure/repositories"
+import { categoryRepository, tagRepository } from "@/lib/infrastructure/repositories"
 
 export async function getAllCategories(): Promise<Category[]> {
-  const [categories, posts] = await Promise.all([categoryRepository.findAll(), postRepository.findPublished()])
-  return categories.map((cat) => ({
-    ...cat,
-    postCount: posts.filter((p) => p.categoryId === cat.id).length,
-  }))
+  return categoryRepository.findAll()
 }
 
 export async function getCategoriesByOrganization(orgId: string): Promise<Category[]> {
-  const [categories, posts] = await Promise.all([
-    categoryRepository.findByOrganization(orgId),
-    postRepository.findEditorialByOrganization(orgId),
-  ])
-  return categories.map((cat) => ({
-    ...cat,
-    postCount: posts.filter(
-      (p) => p.categoryId === cat.id || p.categoryId === cat.slug
-    ).length,
-  }))
+  return categoryRepository.findByOrganization(orgId)
 }
 
 export async function getCategoryById(id: string): Promise<Category | null> {
@@ -50,22 +37,11 @@ export async function deleteCategory(id: string): Promise<boolean> {
 }
 
 export async function getAllTags(): Promise<Tag[]> {
-  const [tags, posts] = await Promise.all([tagRepository.findAll(), postRepository.findPublished()])
-  return tags.map((t) => ({
-    ...t,
-    postCount: posts.filter((p) => p.tags.includes(t.slug) || p.tags.includes(t.id)).length,
-  }))
+  return tagRepository.findAll()
 }
 
 export async function getTagsByOrganization(orgId: string): Promise<Tag[]> {
-  const [tags, posts] = await Promise.all([
-    tagRepository.findByOrganization(orgId),
-    postRepository.findEditorialByOrganization(orgId),
-  ])
-  return tags.map((t) => ({
-    ...t,
-    postCount: posts.filter((p) => p.tags.includes(t.slug) || p.tags.includes(t.id)).length,
-  }))
+  return tagRepository.findByOrganization(orgId)
 }
 
 export async function getTagById(id: string): Promise<Tag | null> {

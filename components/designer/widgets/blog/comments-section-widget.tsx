@@ -39,7 +39,7 @@ export function CommentsSectionBlock({ node }: { node: BlockNode }) {
 
   return (
     <div style={css} className={cn("comments-section-widget w-full", node.style?.customClass)}>
-      <PostCommentsSection comments={comments} postId={postId} postSlug={postSlug} />
+      <PostCommentsSection comments={comments} postId={postId} postSlug={postSlug} commentCount={comments.length} />
     </div>
   )
 }

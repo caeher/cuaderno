@@ -8,9 +8,11 @@ import { generateAuthorJsonLd, generateBreadcrumbsJsonLd } from "@/lib/seo/json-
 import { constructSiteMetadata } from "@/lib/seo/metadata"
 import { AuthorHeroCover, AuthorProfileHeader } from "@/components/site/authors"
 import { AuthorTimeline } from "@/components/site/posts"
+import { ListingCursorPager } from "@/components/listing/listing-cursor-pager"
 
 interface AuthorPageProps {
   params: Promise<{ username: string }>
+  searchParams: Promise<{ cursor?: string }>
 }
 
 export async function generateMetadata({ params }: AuthorPageProps): Promise<Metadata> {
@@ -33,12 +35,13 @@ export async function generateMetadata({ params }: AuthorPageProps): Promise<Met
   })
 }
 
-export default async function AuthorPage({ params }: AuthorPageProps) {
+export default async function AuthorPage({ params, searchParams }: AuthorPageProps) {
   const { username } = await params
-  const data = await getAuthorProfile(username)
+  const { cursor } = await searchParams
+  const data = await getAuthorProfile(username, cursor)
   if (!data) notFound()
 
-  const { author, posts } = data
+  const { author, posts, postPage } = data
 
   const authorJsonLd = generateAuthorJsonLd(author)
   const breadcrumbsJsonLd = generateBreadcrumbsJsonLd([
@@ -55,8 +58,14 @@ export default async function AuthorPage({ params }: AuthorPageProps) {
       <div className="w-full">
         <AuthorHeroCover coverUrl={author.coverUrl} />
         <PageContainer size="md">
-          <AuthorProfileHeader author={author} postsCount={posts.length} />
+          <AuthorProfileHeader author={author} postsCount={author.postCount} />
           <AuthorTimeline posts={posts} authorName={author.name} />
+          <ListingCursorPager
+            pathname={`/autor/${author.username}`}
+            searchParams={{}}
+            cursor={cursor}
+            continueCursor={postPage.continueCursor}
+          />
         </PageContainer>
       </div>
     </>

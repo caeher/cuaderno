@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   MessageSquare,
   Search,
@@ -30,17 +31,24 @@ export interface AdminCommentsListProps {
   comments: EditorialComment[]
   postMap: Map<string, Post>
   posts?: Post[]
+  serverListing?: {
+    query?: string
+    postId?: string
+    sort: "newest" | "oldest"
+  }
 }
 
 export function AdminCommentsList({
   comments: initialComments,
   postMap,
   posts = [],
+  serverListing,
 }: AdminCommentsListProps) {
+  const router = useRouter()
   const [comments, setComments] = React.useState<EditorialComment[]>(initialComments)
-  const [searchQuery, setSearchQuery] = React.useState("")
-  const [selectedPostId, setSelectedPostId] = React.useState<string>("all")
-  const [sortBy, setSortBy] = React.useState<"newest" | "oldest">("newest")
+  const [searchQuery, setSearchQuery] = React.useState(serverListing?.query ?? "")
+  const [selectedPostId, setSelectedPostId] = React.useState<string>(serverListing?.postId ?? "all")
+  const [sortBy, setSortBy] = React.useState<"newest" | "oldest">(serverListing?.sort ?? "newest")
   const [deleteDialogComment, setDeleteDialogComment] = React.useState<EditorialComment | null>(null)
   const [isDeleting, setIsDeleting] = React.useState(false)
 
@@ -57,6 +65,7 @@ export function AdminCommentsList({
 
   // Filtered comments
   const filteredComments = React.useMemo(() => {
+    if (serverListing) return comments
     return comments
       .filter((comment) => {
         // Post filter
@@ -76,7 +85,22 @@ export function AdminCommentsList({
         if (sortBy === "newest") return (b.createdAt ?? "").localeCompare(a.createdAt ?? "")
         return (a.createdAt ?? "").localeCompare(b.createdAt ?? "")
       })
-  }, [comments, selectedPostId, searchQuery, sortBy, postMap])
+  }, [comments, selectedPostId, searchQuery, sortBy, postMap, serverListing])
+
+  function listingHref(next: { q?: string; post?: string; sort?: string }) {
+    const current = {
+      q: serverListing?.query,
+      post: serverListing?.postId,
+      sort: serverListing?.sort === "oldest" ? "oldest" : undefined,
+      ...next,
+    }
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(current)) {
+      if (value && value !== "all" && value !== "newest") params.set(key, value)
+    }
+    const query = params.toString()
+    return query ? `/panel/comentarios?${query}` : "/panel/comentarios"
+  }
 
   const handleDeleteConfirm = async () => {
     if (!deleteDialogComment) return
@@ -113,7 +137,9 @@ export function AdminCommentsList({
             <MessageCircle className="size-5" />
           </div>
           <div>
-            <p className="text-xs text-muted-foreground font-medium">Total de comentarios</p>
+            <p className="text-xs text-muted-foreground font-medium">
+              {serverListing ? "Comentarios en esta página" : "Total de comentarios"}
+            </p>
             <h3 className="text-2xl font-bold text-foreground">{comments.length}</h3>
           </div>
         </Card>
@@ -149,12 +175,19 @@ export function AdminCommentsList({
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(event) => {
+              if (!serverListing || event.key !== "Enter") return
+              router.push(listingHref({ q: event.currentTarget.value.trim() || undefined }))
+            }}
             placeholder="Buscar por autor, texto o post..."
             className="pl-9 pr-8"
           />
           {searchQuery && (
             <button
-              onClick={() => setSearchQuery("")}
+              onClick={() => {
+                setSearchQuery("")
+                if (serverListing) router.push(listingHref({ q: undefined }))
+              }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <X className="size-3.5" />
@@ -166,7 +199,14 @@ export function AdminCommentsList({
         <div className="sm:col-span-4 lg:col-span-4">
           <select
             value={selectedPostId}
-            onChange={(e) => setSelectedPostId(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value
+              if (serverListing) {
+                router.push(listingHref({ post: value === "all" ? undefined : value }))
+                return
+              }
+              setSelectedPostId(value)
+            }}
             className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer truncate"
           >
             <option value="all">Todos los artículos ({comments.length})</option>
@@ -185,7 +225,14 @@ export function AdminCommentsList({
         <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "newest" | "oldest")}
+            onChange={(e) => {
+              const value = e.target.value as "newest" | "oldest"
+              if (serverListing) {
+                router.push(listingHref({ sort: value }))
+                return
+              }
+              setSortBy(value)
+            }}
             className="w-full sm:w-auto rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
           >
             <option value="newest">Más recientes</option>

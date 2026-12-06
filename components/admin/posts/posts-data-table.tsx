@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import {
   Search,
   SlidersHorizontal,
@@ -63,6 +64,13 @@ export interface PostsDataTableProps {
   posts?: Post[]
   allTags?: Tag[]
   allCategories?: Category[]
+  serverListing?: {
+    status: "all" | PostStatus
+    query?: string
+    category?: string
+    tag?: string
+    counts: { all: number; published: number; draft: number; scheduled: number }
+  }
 }
 
 export function PostsDataTable({
@@ -70,12 +78,14 @@ export function PostsDataTable({
   posts: legacyPosts,
   allTags = [],
   allCategories = [],
+  serverListing,
 }: PostsDataTableProps) {
+  const router = useRouter()
   const [posts, setPosts] = React.useState<Post[]>(initialPosts ?? legacyPosts ?? [])
-  const [searchQuery, setSearchQuery] = React.useState("")
-  const [statusFilter, setStatusFilter] = React.useState<"all" | PostStatus>("all")
-  const [categoryFilter, setCategoryFilter] = React.useState<string>("all")
-  const [tagFilter, setTagFilter] = React.useState<string>("all")
+  const [searchQuery, setSearchQuery] = React.useState(serverListing?.query ?? "")
+  const [statusFilter, setStatusFilter] = React.useState<"all" | PostStatus>(serverListing?.status ?? "all")
+  const [categoryFilter, setCategoryFilter] = React.useState<string>(serverListing?.category ?? "all")
+  const [tagFilter, setTagFilter] = React.useState<string>(serverListing?.tag ?? "all")
   const [sortBy, setSortBy] = React.useState<SortOption>("newest")
   const [viewMode, setViewMode] = React.useState<"table" | "grid">("table")
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set())
@@ -97,17 +107,32 @@ export function PostsDataTable({
   }, [allCategories])
 
   // Computed counts for tabs
-  const counts = React.useMemo(() => {
-    return {
-      all: posts.length,
-      published: posts.filter((p) => p.status === "published").length,
-      draft: posts.filter((p) => p.status === "draft").length,
-      scheduled: posts.filter((p) => p.status === "scheduled").length,
+  const counts = serverListing?.counts ?? {
+    all: posts.length,
+    published: posts.filter((p) => p.status === "published").length,
+    draft: posts.filter((p) => p.status === "draft").length,
+    scheduled: posts.filter((p) => p.status === "scheduled").length,
+  }
+
+  function listingHref(next: { status?: string; q?: string; category?: string; tag?: string }) {
+    const current = {
+      status: serverListing?.status === "all" ? undefined : serverListing?.status,
+      q: serverListing?.query,
+      category: serverListing?.category,
+      tag: serverListing?.tag,
+      ...next,
     }
-  }, [posts])
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(current)) {
+      if (value && value !== "all") params.set(key, value)
+    }
+    const query = params.toString()
+    return query ? `/panel/posts?${query}` : "/panel/posts"
+  }
 
   // Filter & Sort
   const filteredPosts = React.useMemo(() => {
+    if (serverListing) return posts
     return posts
       .filter((post) => {
         // Status filter
@@ -141,7 +166,7 @@ export function PostsDataTable({
         if (sortBy === "title") return a.title.localeCompare(b.title)
         return 0
       })
-  }, [posts, statusFilter, categoryFilter, tagFilter, searchQuery, sortBy])
+  }, [posts, statusFilter, categoryFilter, tagFilter, searchQuery, sortBy, serverListing])
 
 
   // Selection handlers
@@ -301,7 +326,13 @@ export function PostsDataTable({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 pb-3">
           <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
             <button
-              onClick={() => setStatusFilter("all")}
+              onClick={() => {
+                if (serverListing) {
+                  router.push(listingHref({ status: "all" }))
+                  return
+                }
+                setStatusFilter("all")
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 statusFilter === "all"
                   ? "bg-foreground text-background shadow-xs"
@@ -314,7 +345,13 @@ export function PostsDataTable({
               </span>
             </button>
             <button
-              onClick={() => setStatusFilter("published")}
+              onClick={() => {
+                if (serverListing) {
+                  router.push(listingHref({ status: "published" }))
+                  return
+                }
+                setStatusFilter("published")
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 statusFilter === "published"
                   ? "bg-foreground text-background shadow-xs"
@@ -327,7 +364,13 @@ export function PostsDataTable({
               </span>
             </button>
             <button
-              onClick={() => setStatusFilter("draft")}
+              onClick={() => {
+                if (serverListing) {
+                  router.push(listingHref({ status: "draft" }))
+                  return
+                }
+                setStatusFilter("draft")
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 statusFilter === "draft"
                   ? "bg-foreground text-background shadow-xs"
@@ -340,7 +383,13 @@ export function PostsDataTable({
               </span>
             </button>
             <button
-              onClick={() => setStatusFilter("scheduled")}
+              onClick={() => {
+                if (serverListing) {
+                  router.push(listingHref({ status: "scheduled" }))
+                  return
+                }
+                setStatusFilter("scheduled")
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 statusFilter === "scheduled"
                   ? "bg-foreground text-background shadow-xs"
@@ -387,6 +436,10 @@ export function PostsDataTable({
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(event) => {
+                if (!serverListing || event.key !== "Enter") return
+                router.push(listingHref({ q: event.currentTarget.value.trim() || undefined }))
+              }}
               placeholder="Buscar por título o contenido..."
               className="pl-9 pr-8"
             />
@@ -405,7 +458,14 @@ export function PostsDataTable({
             <div className="sm:col-span-3 lg:col-span-3">
               <select
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (serverListing) {
+                    router.push(listingHref({ category: value === "all" ? undefined : value }))
+                    return
+                  }
+                  setCategoryFilter(value)
+                }}
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer truncate"
               >
                 <option value="all">Todas las categorías</option>
@@ -424,7 +484,14 @@ export function PostsDataTable({
             <div className="sm:col-span-2 lg:col-span-2">
               <select
                 value={tagFilter}
-                onChange={(e) => setTagFilter(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value
+                  if (serverListing) {
+                    router.push(listingHref({ tag: value === "all" ? undefined : value }))
+                    return
+                  }
+                  setTagFilter(value)
+                }}
                 className="w-full rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer truncate"
               >
                 <option value="all">Todas las etiquetas</option>
@@ -441,8 +508,11 @@ export function PostsDataTable({
           <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-end gap-2">
             <span className="text-xs text-muted-foreground hidden lg:inline">Ordenar:</span>
             <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              value={serverListing ? "newest" : sortBy}
+              onChange={(e) => {
+                if (serverListing) return
+                setSortBy(e.target.value as SortOption)
+              }}
               className="w-full sm:w-auto rounded-md border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
             >
               <option value="newest">Más recientes</option>

@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Send, MessageSquarePlus } from "lucide-react"
 import { toast } from "sonner"
-import { useQuery } from "convex/react"
+import { usePaginatedQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Comment } from "@/lib/domain/entities"
 import { convexDocToComment } from "@/lib/infrastructure/convex/mappers"
@@ -18,32 +18,32 @@ export interface PostCommentsSectionProps extends React.HTMLAttributes<HTMLDivEl
   comments: Comment[]
   postId?: string
   postSlug?: string
+  commentCount?: number
 }
 
 export function PostCommentsSection({
   comments: initialComments,
   postId,
   postSlug,
+  commentCount,
   className,
   ...props
 }: PostCommentsSectionProps) {
   // Suscripción reactiva en tiempo real vía WebSocket a Convex
-  const liveCommentDocs = useQuery(
+  const liveComments = usePaginatedQuery(
     api.comments.getByPostId,
-    postId ? { postId } : "skip"
+    postId ? { postId } : "skip",
+    { initialNumItems: 20 }
   )
 
   const [optimisticComments, setOptimisticComments] = React.useState<Comment[]>([])
 
   const comments = React.useMemo<Comment[]>(() => {
-    if (liveCommentDocs && Array.isArray(liveCommentDocs) && liveCommentDocs.length > 0) {
-      return liveCommentDocs.map(convexDocToComment)
-    }
-    if (optimisticComments.length > 0) {
-      return [...optimisticComments, ...initialComments]
-    }
+    const live = liveComments.results.map(convexDocToComment)
+    if (live.length > 0) return [...optimisticComments, ...live.filter((comment) => !optimisticComments.some((item) => item.createdAt === comment.createdAt && item.content === comment.content))]
+    if (optimisticComments.length > 0) return [...optimisticComments, ...initialComments]
     return initialComments
-  }, [liveCommentDocs, initialComments, optimisticComments])
+  }, [liveComments.results, initialComments, optimisticComments])
 
   const [authorName, setAuthorName] = React.useState("")
   const [content, setContent] = React.useState("")
@@ -83,7 +83,7 @@ export function PostCommentsSection({
     <section className={cn("mt-10", className)} {...props}>
       <h2 className="font-serif text-xl font-medium tracking-tight flex items-center gap-2">
         <span>Comentarios</span>
-        <span className="text-sm font-normal text-muted-foreground">({comments.length})</span>
+        <span className="text-sm font-normal text-muted-foreground">({commentCount ?? comments.length})</span>
       </h2>
 
       {/* Add Comment Form */}
@@ -126,6 +126,11 @@ export function PostCommentsSection({
           {comments.map((comment, index) => (
             <CommentItem key={`${comment.createdAt}-${comment.authorName}-${index}`} comment={comment} />
           ))}
+          {liveComments.status === "CanLoadMore" ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => liveComments.loadMore(20)}>
+              Más comentarios
+            </Button>
+          ) : null}
         </div>
       ) : (
         <p className="mt-4 text-xs text-muted-foreground italic">Sé el primero en dejar un comentario.</p>
