@@ -12,6 +12,7 @@ import {
   listPublishedHandler
 } from "@/convex/posts"
 import { getCommentsForPostHandler } from "@/convex/comments"
+import { asPageable } from "../pageable-query"
 import { getNarrationForPostHandler } from "@/convex/narrations"
 import { buildTenantPostUrl, buildTenantUrl } from "@/lib/tenant-utils"
 import { generateArticleJsonLd } from "@/lib/seo/json-ld"
@@ -100,6 +101,7 @@ function context(
   const db = {
     query(table: FixtureTable) {
       return {
+        ...asPageable(() => docs[table]),
         withIndex(_index: string, build: (q: IndexBuilder) => IndexBuilder) {
           const filters: Array<[string, unknown]> = []
           const builder: IndexBuilder = {
@@ -109,11 +111,7 @@ function context(
             }
           }
           build(builder)
-          const matches = () => docs[table].filter((doc) => filters.every(([field, value]) => doc[field] === value))
-          return {
-            collect: async () => matches(),
-            first: async () => matches()[0] ?? null
-          }
+          return asPageable(() => docs[table].filter((doc) => filters.every(([field, value]) => doc[field] === value)))
         }
       }
     },
@@ -390,7 +388,7 @@ export async function runPostReadSecurityTests(): Promise<{
 
   console.log("\n▶ [Test] Lecturas públicas directas y aislamiento editorial de posts")
   const anonymous = context(null, docs)
-  const anonymousList = await listPublishedHandler(anonymous)
+  const anonymousList = (await listPublishedHandler(anonymous)).page
   assert(
     anonymousList.every((item) => item.status === "published"),
     "list anónima solo devuelve publicados"
@@ -556,7 +554,7 @@ export async function runPostReadSecurityTests(): Promise<{
   } else {
     assert(false, "JSON-LD separa el blog tenant A del autor real B y usa la URL canónica del artículo")
   }
-  const publicTenantPosts = await getPublishedByTenantHandler(anonymous, { tenantId: "user-a" })
+  const publicTenantPosts = (await getPublishedByTenantHandler(anonymous, { tenantId: "user-a" })).page
   assert(
       publicTenantPosts.every((item) => item.status === "published") &&
       publicTenantPosts.some((item) => item.id === "posts:a-written-by-b" && item.author.username === "b") &&
@@ -581,9 +579,9 @@ export async function runPostReadSecurityTests(): Promise<{
     "la respuesta de posts publicados no serializa authorId ni campos privados del autor"
   )
 
-  const anonymousAuthorPosts = await getPublishedByAuthorIdHandler(anonymous, {
+  const anonymousAuthorPosts = (await getPublishedByAuthorIdHandler(anonymous, {
     authorId: "user-a"
-  })
+  })).page
   assert(
     anonymousAuthorPosts.length > 0 &&
       anonymousAuthorPosts.every((item) => item.status === "published") &&
@@ -609,7 +607,7 @@ export async function runPostReadSecurityTests(): Promise<{
     "getEditorialByOrganization rechaza llamadas anónimas directas"
   )
   assert(
-    (await getCommentsForPostHandler(anonymous, { postId: "posts:a-draft" })).length === 0,
+    (await getCommentsForPostHandler(anonymous, { postId: "posts:a-draft" })).page.length === 0,
     "la query auxiliar de comentarios no revela comentarios de un draft"
   )
   assert(
@@ -620,9 +618,9 @@ export async function runPostReadSecurityTests(): Promise<{
   )
 
   const personalA = context({ userId: "user-a" }, docs)
-  const personalAPosts = await getEditorialByAuthorIdHandler(personalA, {
+  const personalAPosts = (await getEditorialByAuthorIdHandler(personalA, {
     authorId: "legacy-author-a"
-  })
+  })).page
   assert(
     personalAPosts.some((item) => item._id === "posts:a-draft"),
     "el autor personal consulta su draft"
@@ -635,10 +633,10 @@ export async function runPostReadSecurityTests(): Promise<{
     personalAPosts.every((item) => item.authorId === "user-a" || item.authorId === "legacy-author-a"),
     "la lista editorial personal no agrega posts de otro autor"
   )
-  const publishedOnly = await getEditorialByAuthorIdHandler(personalA, {
+  const publishedOnly = (await getEditorialByAuthorIdHandler(personalA, {
     authorId: "user-a",
     status: "published"
-  })
+  })).page
   assert(
     publishedOnly.length > 0 && publishedOnly.every((item) => item.status === "published"),
     "status=published filtra también la rama por authorDocId"
@@ -663,9 +661,9 @@ export async function runPostReadSecurityTests(): Promise<{
     await rejects(() => getEditorialByAuthorIdHandler(personalA, { authorId: "legacy-author-b" })),
     "el authorId de B no concede permisos a A"
   )
-  const draftComments = await getCommentsForPostHandler(personalA, {
+  const draftComments = (await getCommentsForPostHandler(personalA, {
     postId: "posts:a-draft"
-  })
+  })).page
   assert(
     draftComments.length === 0,
     "la lectura pública no devuelve comentarios de draft ni al propietario"
@@ -681,9 +679,9 @@ export async function runPostReadSecurityTests(): Promise<{
   )
 
   const orgA = context({ userId: "member-a", organizationId: "org-a" }, docs)
-  const orgAPosts = await getEditorialByOrganizationHandler(orgA, {
+  const orgAPosts = (await getEditorialByOrganizationHandler(orgA, {
     organizationId: "org-a"
-  })
+  })).page
   assert(
     orgAPosts.some((item) => item._id === "posts:org-a-draft"),
     "el miembro de org A consulta sus drafts"
@@ -706,9 +704,9 @@ export async function runPostReadSecurityTests(): Promise<{
   )
 
   const orgB = context({ userId: "member-b", organizationId: "org-b" }, docs)
-  const orgBPosts = await getEditorialByOrganizationHandler(orgB, {
+  const orgBPosts = (await getEditorialByOrganizationHandler(orgB, {
     organizationId: "org-b"
-  })
+  })).page
   assert(
     orgBPosts.some((item) => item._id === "posts:org-b-draft"),
     "el miembro de org B consulta sus propios drafts"

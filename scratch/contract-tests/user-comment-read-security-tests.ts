@@ -17,6 +17,7 @@ import {
   getCommentsForPostHandler,
   getEditorialCommentsForPostHandler,
 } from "@/convex/comments"
+import { asPageable } from "../pageable-query"
 
 type FixtureTable = "users" | "posts" | "comments"
 type FixtureDoc = Record<string, any> & { _id: string; _creationTime: number }
@@ -90,7 +91,7 @@ function makeContext(
   const db = {
     query(table: FixtureTable) {
       return {
-        collect: async () => records[table],
+        ...asPageable(() => records[table]),
         withIndex(_index: string, build: (q: IndexBuilder) => IndexBuilder) {
           const filters: Array<[string, unknown]> = []
           const builder: IndexBuilder = {
@@ -100,11 +101,7 @@ function makeContext(
             },
           }
           build(builder)
-          const matching = () => records[table].filter((doc) => filters.every(([field, value]) => doc[field] === value))
-          return {
-            collect: async () => matching(),
-            first: async () => matching()[0] ?? null,
-          }
+          return asPageable(() => records[table].filter((doc) => filters.every(([field, value]) => doc[field] === value)))
         },
       }
     },
@@ -228,7 +225,7 @@ export async function runUserCommentReadSecurityTests(): Promise<{
   const owner = makeContext("user-a-auth-id", users, posts, comments)
   const otherTenant = makeContext("user-b-auth-id", users, posts, comments)
 
-  const publicAuthors = await listPublicHandler(anonymous)
+  const publicAuthors = (await listPublicHandler(anonymous)).page
   const expectedAuthorKeys = [
     "username", "name", "avatarUrl", "coverUrl", "bio", "tagline", "location", "socials",
     "joinedAt", "postCount", "followerCount", "subdomainEnabled", "customDomain",
@@ -281,21 +278,21 @@ export async function runUserCommentReadSecurityTests(): Promise<{
     "un usuario de otro tenant no puede leer el perfil privado ajeno"
   )
 
-  const publicComments = await getCommentsForPostHandler(anonymous, { postId: "posts:published-a" })
+  const publicComments = (await getCommentsForPostHandler(anonymous, { postId: "posts:published-a" })).page
   assert(
     publicComments.length === 1 && exactKeys(publicComments[0]!, ["authorName", "authorAvatarUrl", "content", "createdAt"]),
     "la lectura anónima de comentarios publicados devuelve exactamente claves públicas"
   )
   assert(
-    (await getCommentsForPostHandler(owner, { postId: "posts:draft-a" })).length === 0,
+    (await getCommentsForPostHandler(owner, { postId: "posts:draft-a" })).page.length === 0,
     "la lectura pública nunca devuelve comentarios de un borrador, ni al propietario"
   )
-  const ownerDraftModeration = await getEditorialCommentsForPostHandler(owner, { postId: "posts:draft-a" })
+  const ownerDraftModeration = (await getEditorialCommentsForPostHandler(owner, { postId: "posts:draft-a" })).page
   assert(
     ownerDraftModeration.length === 1 && ownerDraftModeration[0]?.authorEmail === "draft-reader-private@example.test",
     "la consulta editorial autorizada conserva la moderación de comentarios en borradores"
   )
-  const editorialComments = await getEditorialCommentsForPostHandler(owner, { postId: "posts:published-a" })
+  const editorialComments = (await getEditorialCommentsForPostHandler(owner, { postId: "posts:published-a" })).page
   assert(
     editorialComments.length === 1 && exactKeys(editorialComments[0]!, [
       "id", "postId", "authorName", "authorAvatarUrl", "authorEmail", "authorUserId", "content", "createdAt",

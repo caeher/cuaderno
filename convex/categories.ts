@@ -1,14 +1,21 @@
+import { paginationOptsValidator } from "convex/server"
 import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
 import { assertCanManageResource, requireTenantAuth } from "./lib/auth"
 import { findDocById } from "./lib/helpers"
+import { readIndexPage } from "./lib/readIndexPage"
+import { resolvePageSize } from "../lib/domain/pagination"
 
 const POST_STATUSES = ["draft", "published", "scheduled"] as const
 
 export const list = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db.query("categories").collect()
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args) => {
+    const pageSize = resolvePageSize(args.paginationOpts.numItems, 50)
+    return await readIndexPage(ctx.db.query("categories"), "asc", {
+      numItems: pageSize,
+      cursor: args.paginationOpts.cursor,
+    })
   },
 })
 
@@ -43,26 +50,37 @@ export const getBySlug = query({
 })
 
 export const getByOrganization = query({
-  args: { organizationId: v.string() },
+  args: { organizationId: v.string(), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
+    const pageSize = resolvePageSize(args.paginationOpts.numItems, 50)
+    const opts = { numItems: pageSize, cursor: args.paginationOpts.cursor }
     const byOrg = await ctx.db
       .query("categories")
       .withIndex("by_org", (q) => q.eq("organizationId", args.organizationId))
-      .collect()
-
-    if (byOrg.length > 0) return byOrg
-
+      .first()
+    if (byOrg) {
+      return await readIndexPage(
+        ctx.db.query("categories").withIndex("by_org", (q) => q.eq("organizationId", args.organizationId)),
+        "asc",
+        opts
+      )
+    }
     const byAuthor = await ctx.db
       .query("categories")
       .withIndex("by_author", (q) => q.eq("authorId", args.organizationId))
-      .collect()
-
-    if (byAuthor.length > 0) return byAuthor
-
-    return await ctx.db
-      .query("categories")
-      .withIndex("by_tenant", (q) => q.eq("tenantId", args.organizationId))
-      .collect()
+      .first()
+    if (byAuthor) {
+      return await readIndexPage(
+        ctx.db.query("categories").withIndex("by_author", (q) => q.eq("authorId", args.organizationId)),
+        "asc",
+        opts
+      )
+    }
+    return await readIndexPage(
+      ctx.db.query("categories").withIndex("by_tenant", (q) => q.eq("tenantId", args.organizationId)),
+      "asc",
+      opts
+    )
   },
 })
 

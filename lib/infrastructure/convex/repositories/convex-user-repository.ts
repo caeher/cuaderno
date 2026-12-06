@@ -6,6 +6,7 @@ import type {
   UpdateUserInput,
   User,
 } from "@/lib/domain/entities"
+import type { PageRequest, PageResult } from "@/lib/domain/pagination"
 import type { SyncFromClerkInput, UserRepository } from "@/lib/domain/repositories"
 import { convexMutation, convexQuery } from "../client"
 import {
@@ -14,11 +15,25 @@ import {
   convexDocToPublicSeoSettings,
   convexDocToUser,
 } from "../mappers"
+import { collectConvexPages, paginationOpts, toPageResult, type ConvexPage } from "../page"
 
 export class ConvexUserRepository implements UserRepository {
+  async findPublicPage(request?: PageRequest): Promise<PageResult<PublicAuthor>> {
+    const opts = paginationOpts(request, 24)
+    const result = (await convexQuery(api.users.listPublic, {
+      paginationOpts: opts,
+    })) as ConvexPage<unknown>
+    return toPageResult(result, opts.numItems, convexDocToPublicAuthor)
+  }
+
   async findAllPublic(): Promise<PublicAuthor[]> {
-    const docs = await convexQuery(api.users.listPublic)
-    return (docs || []).map(convexDocToPublicAuthor)
+    return collectConvexPages(
+      (cursor) =>
+        convexQuery(api.users.listPublic, {
+          paginationOpts: paginationOpts({ cursor }, 24),
+        }) as Promise<ConvexPage<unknown>>,
+      convexDocToPublicAuthor
+    )
   }
 
   async findById(id: string): Promise<User | null> {

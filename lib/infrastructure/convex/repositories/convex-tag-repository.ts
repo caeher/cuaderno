@@ -4,14 +4,29 @@ import type {
   Tag,
   UpdateTagInput,
 } from "@/lib/domain/entities"
+import type { PageRequest, PageResult } from "@/lib/domain/pagination"
 import type { TagRepository } from "@/lib/domain/repositories"
 import { convexMutation, convexQuery } from "../client"
 import { convexDocToTag } from "../mappers"
+import { collectConvexPages, paginationOpts, toPageResult, type ConvexPage } from "../page"
 
 export class ConvexTagRepository implements TagRepository {
+  async findPage(request?: PageRequest): Promise<PageResult<Tag>> {
+    const opts = paginationOpts(request)
+    const result = (await convexQuery(api.tags.list, {
+      paginationOpts: opts,
+    })) as ConvexPage<unknown>
+    return toPageResult(result, opts.numItems, convexDocToTag)
+  }
+
   async findAll(): Promise<Tag[]> {
-    const docs = await convexQuery(api.tags.list)
-    return (docs || []).map(convexDocToTag)
+    return collectConvexPages(
+      (cursor) =>
+        convexQuery(api.tags.list, {
+          paginationOpts: paginationOpts({ cursor }),
+        }) as Promise<ConvexPage<unknown>>,
+      convexDocToTag
+    )
   }
 
   async findById(id: string): Promise<Tag | null> {
@@ -28,10 +43,14 @@ export class ConvexTagRepository implements TagRepository {
   }
 
   async findByOrganization(organizationId: string): Promise<Tag[]> {
-    const docs = await convexQuery(api.tags.getByOrganization, {
-      organizationId,
-    })
-    return (docs || []).map(convexDocToTag)
+    return collectConvexPages(
+      (cursor) =>
+        convexQuery(api.tags.getByOrganization, {
+          organizationId,
+          paginationOpts: paginationOpts({ cursor }),
+        }) as Promise<ConvexPage<unknown>>,
+      convexDocToTag
+    )
   }
 
   async create(input: CreateTagInput & { id?: string }): Promise<Tag> {

@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server"
 import { v } from "convex/values"
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
@@ -15,6 +16,15 @@ import {
   categoryAssignmentChanged,
   tagSlugsDiffer
 } from "./lib/taxonomyCounts"
+import { applyListingStatDelta, readListingStats } from "./lib/listingStats"
+import {
+  paginateAuthorPublishedPosts,
+  paginateEditorialPosts,
+  paginateFeaturedPosts,
+  paginateGlobalPublishedPosts,
+  paginateTenantPublishedPosts,
+} from "./lib/postListingQueries"
+import { resolvePageSize } from "../lib/domain/pagination"
 import { socialLinksValidator } from "./schema"
 
 const postStatusValidator = v.union(v.literal("draft"), v.literal("published"), v.literal("scheduled"))
@@ -87,8 +97,17 @@ const postDocValidator = v.object({
   contentStorageId: v.optional(v.id("_storage"))
 })
 
+const publishedPageValidator = v.object({
+  page: v.array(publishedPostValidator),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+})
+const postDocPageValidator = v.object({
+  page: v.array(postDocValidator),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+})
 const publishedPostListValidator = v.array(publishedPostValidator)
-const postDocListValidator = v.array(postDocValidator)
 const nullablePublishedPostValidator = v.union(publishedPostValidator, v.null())
 const nullablePostDocValidator = v.union(postDocValidator, v.null())
 
@@ -296,14 +315,6 @@ async function toPublishedPosts(ctx: QueryCtx, posts: Doc<"posts">[]): Promise<P
   return await Promise.all(posts.map((post) => toPublishedPost(ctx, post, resolveAuthor, resolveTenant)))
 }
 
-function sortByPublishedDate(posts: Doc<"posts">[]) {
-  return posts.sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""))
-}
-
-function sortByUpdatedDate(posts: Doc<"posts">[]) {
-  return posts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-}
-
 async function getTenantAuthor(ctx: QueryCtx, tenantId: string) {
   return getPublicTenantAuthorById(ctx, tenantId)
 }
@@ -377,115 +388,6 @@ async function isUnambiguousLegacyPostForTenant(
   return Boolean(authorFromDoc && authorFromId && authorFromDoc._id === authorFromId._id && authorFromDoc._id === tenantAuthor._id)
 }
 
-async function collectPublishedByAuthor(ctx: QueryCtx, authorId: string) {
-  const author = await findDocById(ctx.db, "users", authorId)
-  const keys = authorKeys(authorId, author)
-  const postsById = new Map<string, Doc<"posts">>()
-
-  for (const key of keys) {
-    const batch = await ctx.db
-      .query("posts")
-      .withIndex("by_author_and_status", (q) => q.eq("authorId", key).eq("status", "published"))
-      .collect()
-    for (const post of batch) postsById.set(post._id, post)
-  }
-
-  if (author?._id) {
-    const legacyBatch = await ctx.db
-      .query("posts")
-      .withIndex("by_author_doc", (q) => q.eq("authorDocId", author._id))
-      .collect()
-    for (const post of legacyBatch) {
-      if (post.status === "published") postsById.set(post._id, post)
-    }
-  }
-
-  return sortByPublishedDate(Array.from(postsById.values()))
-}
-
-async function collectPublishedByTenant(
-  ctx: QueryCtx,
-  tenantId: string,
-  publicTenantAuthor?: Doc<"users">
-) {
-  const author = publicTenantAuthor ?? (await getPublicTenantAuthorById(ctx, tenantId))
-  const keys = getPublicTenantKeys(tenantId, author)
-  const postsById = new Map<string, Doc<"posts">>()
-  const add = (posts: Doc<"posts">[]) => {
-    for (const post of posts) postsById.set(post._id, post)
-  }
-
-  for (const key of keys) {
-    add(
-      await ctx.db
-        .query("posts")
-        .withIndex("by_tenant_and_status", (q) => q.eq("tenantId", key).eq("status", "published"))
-        .collect()
-    )
-    add(
-      await ctx.db
-        .query("posts")
-        .withIndex("by_org_and_status", (q) => q.eq("organizationId", key).eq("status", "published"))
-        .collect()
-    )
-    if (!author?.publicTenantId) {
-      add(
-        await ctx.db
-          .query("posts")
-          .withIndex("by_author_and_status", (q) => q.eq("authorId", key).eq("status", "published"))
-          .collect()
-      )
-    }
-  }
-
-  if (author?._id && !author.publicTenantId) {
-    const byDoc = await ctx.db
-      .query("posts")
-      .withIndex("by_author_doc", (q) => q.eq("authorDocId", author._id))
-      .collect()
-    add(byDoc.filter((post) => post.status === "published"))
-  }
-
-  const matching: Doc<"posts">[] = []
-  for (const post of postsById.values()) {
-    if (post.status === "published" && (await isPostForTenant(ctx, post, tenantId, author))) {
-      matching.push(post)
-    }
-  }
-  return sortByPublishedDate(matching)
-}
-
-async function collectEditorialByAuthor(ctx: QueryCtx, authorId: string, status: Doc<"posts">["status"] | undefined) {
-  const author = await findDocById(ctx.db, "users", authorId)
-  const keys = authorKeys(authorId, author)
-  const postsById = new Map<string, Doc<"posts">>()
-
-  for (const key of keys) {
-    const batch = status
-      ? await ctx.db
-          .query("posts")
-          .withIndex("by_author_and_status", (q) => q.eq("authorId", key).eq("status", status))
-          .collect()
-      : await ctx.db
-          .query("posts")
-          .withIndex("by_author", (q) => q.eq("authorId", key))
-          .collect()
-    for (const post of batch) postsById.set(post._id, post)
-  }
-
-  if (author?._id) {
-    const byDoc = await ctx.db
-      .query("posts")
-      .withIndex("by_author_doc", (q) => q.eq("authorDocId", author._id))
-      .collect()
-    for (const post of byDoc) {
-      if (!status || post.status === status) postsById.set(post._id, post)
-    }
-  }
-
-  return sortByUpdatedDate(Array.from(postsById.values()))
-}
-
 async function assertEditorialAuthorAccess(ctx: QueryCtx, identity: AuthenticatedTenantIdentity, authorId: string) {
   const author = await findDocById(ctx.db, "users", authorId)
   if (identity.tenantType !== "user" || (author?.clerkUserId !== identity.userId && authorId !== identity.userId)) {
@@ -493,18 +395,53 @@ async function assertEditorialAuthorAccess(ctx: QueryCtx, identity: Authenticate
   }
 }
 
-export async function listPublishedHandler(ctx: QueryCtx) {
-  const posts = await ctx.db
-    .query("posts")
-    .withIndex("by_status", (q) => q.eq("status", "published"))
-    .collect()
-  return await toPublishedPosts(ctx, sortByPublishedDate(posts))
+function pagingFrom(args?: { paginationOpts?: { numItems: number; cursor: string | null } }, fallback = 50) {
+  return {
+    numItems: resolvePageSize(args?.paginationOpts?.numItems, fallback),
+    cursor: args?.paginationOpts?.cursor ?? null,
+  }
+}
+
+async function asPublishedPage(
+  ctx: QueryCtx,
+  result: { items: Doc<"posts">[]; isDone: boolean; continueCursor: string | null }
+) {
+  return {
+    page: await toPublishedPosts(ctx, result.items),
+    isDone: result.isDone,
+    continueCursor: result.continueCursor ?? "",
+  }
+}
+
+export async function listPublishedHandler(
+  ctx: QueryCtx,
+  args: {
+    paginationOpts?: { numItems: number; cursor: string | null }
+    tag?: string
+    category?: string
+    query?: string
+  } = {}
+) {
+  return await asPublishedPage(
+    ctx,
+    await paginateGlobalPublishedPosts(ctx, {
+      paginationOpts: pagingFrom(args),
+      tag: args.tag,
+      category: args.category,
+      query: args.query,
+    })
+  )
 }
 
 export const list = query({
-  args: {},
-  returns: publishedPostListValidator,
-  handler: listPublishedHandler
+  args: {
+    paginationOpts: paginationOptsValidator,
+    tag: v.optional(v.string()),
+    category: v.optional(v.string()),
+    query: v.optional(v.string()),
+  },
+  returns: publishedPageValidator,
+  handler: listPublishedHandler,
 })
 
 export async function getPublishedByIdHandler(ctx: QueryCtx, args: { id: string; tenantId?: string }) {
@@ -601,50 +538,93 @@ export const getBySlug = query({
   handler: getPublishedBySlugHandler
 })
 
-export async function getPublishedByAuthorIdHandler(ctx: QueryCtx, args: { authorId: string }) {
-  return await toPublishedPosts(ctx, await collectPublishedByAuthor(ctx, args.authorId))
+export async function getPublishedByAuthorIdHandler(
+  ctx: QueryCtx,
+  args: { authorId: string; paginationOpts?: { numItems: number; cursor: string | null } }
+) {
+  const author = await findDocById(ctx.db, "users", args.authorId)
+  return await asPublishedPage(
+    ctx,
+    await paginateAuthorPublishedPosts(ctx, {
+      paginationOpts: pagingFrom(args),
+      authorKeys: [...authorKeys(args.authorId, author)],
+      authorDocId: author?._id,
+    })
+  )
 }
 
 export const getByAuthorId = query({
-  args: { authorId: v.string() },
-  returns: publishedPostListValidator,
-  handler: getPublishedByAuthorIdHandler
+  args: { authorId: v.string(), paginationOpts: paginationOptsValidator },
+  returns: publishedPageValidator,
+  handler: getPublishedByAuthorIdHandler,
 })
 
 export const getByAuthorUsername = query({
-  args: { username: v.string() },
-  returns: publishedPostListValidator,
+  args: { username: v.string(), paginationOpts: paginationOptsValidator },
+  returns: publishedPageValidator,
   handler: async (ctx, args) => {
     const authors = await ctx.db
       .query("users")
       .withIndex("by_username", (q) => q.eq("username", args.username))
       .collect()
-    if (authors.length !== 1) return []
+    if (authors.length !== 1) return { page: [], isDone: true, continueCursor: "" }
     const author = authors[0]!
-    const posts = await collectPublishedByAuthor(ctx, author._id as string)
-    return await toPublishedPosts(ctx, posts)
+    return await getPublishedByAuthorIdHandler(ctx, { authorId: author._id, paginationOpts: args.paginationOpts })
   },
 })
 
-export async function getPublishedByTenantHandler(ctx: QueryCtx, args: { tenantId: string }) {
-  return await toPublishedPosts(ctx, await collectPublishedByTenant(ctx, args.tenantId))
+export async function getPublishedByTenantHandler(
+  ctx: QueryCtx,
+  args: { tenantId: string; paginationOpts?: { numItems: number; cursor: string | null }; authorUsername?: string }
+) {
+  const author = await getPublicTenantAuthorById(ctx, args.tenantId)
+  let authorIds: Set<string> | null = null
+  if (args.authorUsername) {
+    const writers = await ctx.db
+      .query("users")
+      .withIndex("by_username", (q) => q.eq("username", args.authorUsername!))
+      .take(2)
+    if (writers.length !== 1) return { page: [], isDone: true, continueCursor: "" }
+    authorIds = authorKeys(writers[0]!._id, writers[0]!)
+  }
+  return await asPublishedPage(
+    ctx,
+    await paginateTenantPublishedPosts(ctx, {
+      paginationOpts: pagingFrom(args),
+      tenantKeys: [...getPublicTenantKeys(args.tenantId, author)],
+      includePost: async (post) => {
+        if (authorIds && !authorIds.has(post.authorId)) return false
+        return isPostForTenant(ctx, post, args.tenantId, author)
+      },
+    })
+  )
 }
 
 export const getPublishedByTenant = query({
-  args: { tenantId: v.string() },
-  returns: publishedPostListValidator,
-  handler: getPublishedByTenantHandler
+  args: {
+    tenantId: v.string(),
+    paginationOpts: paginationOptsValidator,
+    authorUsername: v.optional(v.string()),
+  },
+  returns: publishedPageValidator,
+  handler: getPublishedByTenantHandler,
 })
 
 export const getPublishedByTenantSlug = query({
-  args: { username: v.string() },
-  returns: publishedPostListValidator,
+  args: {
+    username: v.string(),
+    paginationOpts: paginationOptsValidator,
+    authorUsername: v.optional(v.string()),
+  },
+  returns: publishedPageValidator,
   handler: async (ctx, args) => {
     const author = await getUniquePublicTenantByUsername(ctx, args.username)
-    if (!author) return []
-    const tenantId = getCanonicalPublicTenantId(author)
-    const posts = await collectPublishedByTenant(ctx, tenantId, author)
-    return await toPublishedPosts(ctx, posts)
+    if (!author) return { page: [], isDone: true, continueCursor: "" }
+    return await getPublishedByTenantHandler(ctx, {
+      tenantId: getCanonicalPublicTenantId(author),
+      paginationOpts: args.paginationOpts,
+      authorUsername: args.authorUsername,
+    })
   },
 })
 
@@ -821,22 +801,50 @@ export const getEditorialById = query({
 
 export async function getEditorialByAuthorIdHandler(
   ctx: QueryCtx,
-  args: { authorId: string; status?: "draft" | "published" | "scheduled" }
+  args: {
+    authorId: string
+    status?: "draft" | "published" | "scheduled"
+    paginationOpts?: { numItems: number; cursor: string | null }
+    text?: string
+    categoryId?: string
+    tag?: string
+    direction?: "asc" | "desc"
+  }
 ) {
   const identity = await requireTenantAuth(ctx)
   await assertEditorialAuthorAccess(ctx, identity, args.authorId)
-  const posts = await collectEditorialByAuthor(ctx, args.authorId, args.status)
-  const matching: Doc<"posts">[] = []
-  for (const post of posts) {
-    if (await canReadEditorialPost(ctx, identity, post)) matching.push(post)
+  const author = await findDocById(ctx.db, "users", args.authorId)
+  const result = await paginateEditorialPosts(ctx, {
+    paginationOpts: pagingFrom(args),
+    mode: "author",
+    keys: [...authorKeys(args.authorId, author)],
+    authorDocId: author?._id,
+    status: args.status,
+    text: args.text,
+    categoryId: args.categoryId,
+    tag: args.tag,
+    direction: args.direction ?? "desc",
+    canRead: (post) => canReadEditorialPost(ctx, identity, post),
+  })
+  return {
+    page: result.items,
+    isDone: result.isDone,
+    continueCursor: result.continueCursor ?? "",
   }
-  return matching
 }
 
 export const getEditorialByAuthorId = query({
-  args: { authorId: v.string(), status: v.optional(postStatusValidator) },
-  returns: postDocListValidator,
-  handler: getEditorialByAuthorIdHandler
+  args: {
+    authorId: v.string(),
+    status: v.optional(postStatusValidator),
+    paginationOpts: paginationOptsValidator,
+    text: v.optional(v.string()),
+    categoryId: v.optional(v.string()),
+    tag: v.optional(v.string()),
+    direction: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
+  },
+  returns: postDocPageValidator,
+  handler: getEditorialByAuthorIdHandler,
 })
 
 export async function getEditorialByOrganizationHandler(
@@ -844,114 +852,90 @@ export async function getEditorialByOrganizationHandler(
   args: {
     organizationId: string
     status?: "draft" | "published" | "scheduled"
+    paginationOpts?: { numItems: number; cursor: string | null }
+    text?: string
+    categoryId?: string
+    tag?: string
+    direction?: "asc" | "desc"
   }
 ) {
   const identity = await requireTenantAuth(ctx, args.organizationId)
-  const statuses = args.status ? [args.status] : (["draft", "published", "scheduled"] as const)
-  const postsById = new Map<string, Doc<"posts">>()
-
-  for (const status of statuses) {
-    const byOrganization = await ctx.db
-      .query("posts")
-      .withIndex("by_org_and_status", (q) => q.eq("organizationId", args.organizationId).eq("status", status))
-      .collect()
-    const byTenant = await ctx.db
-      .query("posts")
-      .withIndex("by_tenant_and_status", (q) => q.eq("tenantId", args.organizationId).eq("status", status))
-      .collect()
-    for (const post of [...byOrganization, ...byTenant]) postsById.set(post._id, post)
+  const result = await paginateEditorialPosts(ctx, {
+    paginationOpts: pagingFrom(args),
+    mode: "organization",
+    keys: [args.organizationId],
+    status: args.status,
+    text: args.text,
+    categoryId: args.categoryId,
+    tag: args.tag,
+    direction: args.direction ?? "desc",
+    canRead: (post) => canReadEditorialPost(ctx, identity, post),
+  })
+  return {
+    page: result.items,
+    isDone: result.isDone,
+    continueCursor: result.continueCursor ?? "",
   }
-
-  const matching: Doc<"posts">[] = []
-  for (const post of postsById.values()) {
-    if (await canReadEditorialPost(ctx, identity, post)) matching.push(post)
-  }
-  return sortByUpdatedDate(matching)
 }
 
 export const getEditorialByOrganization = query({
-  args: { organizationId: v.string(), status: v.optional(postStatusValidator) },
-  returns: postDocListValidator,
-  handler: getEditorialByOrganizationHandler
+  args: {
+    organizationId: v.string(),
+    status: v.optional(postStatusValidator),
+    paginationOpts: paginationOptsValidator,
+    text: v.optional(v.string()),
+    categoryId: v.optional(v.string()),
+    tag: v.optional(v.string()),
+    direction: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
+  },
+  returns: postDocPageValidator,
+  handler: getEditorialByOrganizationHandler,
 })
 
 export const getPublished = query({
-  args: {},
-  returns: publishedPostListValidator,
-  handler: async (ctx) => {
-    const posts = await ctx.db
-      .query("posts")
-      .withIndex("by_status", (q) => q.eq("status", "published"))
-      .collect()
-
-    return await toPublishedPosts(ctx, sortByPublishedDate(posts))
-  }
+  args: {
+    paginationOpts: paginationOptsValidator,
+    tag: v.optional(v.string()),
+    category: v.optional(v.string()),
+    query: v.optional(v.string()),
+  },
+  returns: publishedPageValidator,
+  handler: listPublishedHandler,
 })
 
 export const getFeatured = query({
-  args: {},
+  args: { limit: v.optional(v.number()) },
   returns: publishedPostListValidator,
-  handler: async (ctx) => {
-    const posts = await ctx.db
-      .query("posts")
-      .withIndex("by_status_and_featured", (q) => q.eq("status", "published").eq("featured", true))
-      .collect()
+  handler: async (ctx, args) => {
+    return await toPublishedPosts(ctx, await paginateFeaturedPosts(ctx, args.limit ?? 12))
+  },
+})
 
-    return await toPublishedPosts(ctx, sortByPublishedDate(posts))
-  }
+export const getPanelListingStats = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await requireTenantAuth(ctx)
+    return await readListingStats(ctx, `tenant:${identity.tenantId}`)
+  },
 })
 
 export const getByTag = query({
-  args: { tagSlug: v.string() },
-  returns: publishedPostListValidator,
+  args: { tagSlug: v.string(), paginationOpts: paginationOptsValidator },
+  returns: publishedPageValidator,
   handler: async (ctx, args) => {
-    const published = await ctx.db
-      .query("posts")
-      .withIndex("by_status", (q) => q.eq("status", "published"))
-      .collect()
-
-    return await toPublishedPosts(ctx, published
-      .filter((p) => p.tags && p.tags.includes(args.tagSlug))
-      .sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || "")))
-  }
+    return await listPublishedHandler(ctx, { paginationOpts: args.paginationOpts, tag: args.tagSlug })
+  },
 })
 
 export const getByCategory = query({
-  args: { categoryIdOrSlug: v.string() },
-  returns: publishedPostListValidator,
+  args: { categoryIdOrSlug: v.string(), paginationOpts: paginationOptsValidator },
+  returns: publishedPageValidator,
   handler: async (ctx, args) => {
-    const published = await ctx.db
-      .query("posts")
-      .withIndex("by_status", (q) => q.eq("status", "published"))
-      .collect()
-
-    // Búsqueda directa por categoryId
-    let matching = published.filter(
-      (p) => p.categoryId === args.categoryIdOrSlug || (p.categoryDocId as string) === args.categoryIdOrSlug
-    )
-
-    if (matching.length === 0) {
-      // Intentar resolver slug de categoría
-      const category = await ctx.db
-        .query("categories")
-        .withIndex("by_slug", (q) => q.eq("slug", args.categoryIdOrSlug))
-        .first()
-
-      if (category) {
-        matching = published.filter(
-          (p) =>
-            p.categoryId === category.legacyId ||
-            p.categoryId === (category._id as string) ||
-            p.categoryDocId === category._id
-        )
-      }
-    }
-
-    return await toPublishedPosts(
-      ctx,
-      matching.sort((a, b) => (b.publishedAt || "").localeCompare(a.publishedAt || ""))
-    )
-  }
+    return await listPublishedHandler(ctx, {
+      paginationOpts: args.paginationOpts,
+      category: args.categoryIdOrSlug,
+    })
+  },
 })
 
 export const create = mutation({
@@ -1050,6 +1034,9 @@ export const create = mutation({
         postCount: (authorDoc.postCount || 0) + 1
       })
     }
+
+    const createdPost = await ctx.db.get(docId)
+    if (createdPost) await applyListingStatDelta(ctx, null, createdPost)
 
     await adjustCategoryPostCount(ctx, categoryDocId ?? args.categoryId, 1)
     await adjustTagPostCounts(ctx, effectiveTenantId, args.tags, 1)
@@ -1182,7 +1169,9 @@ export const update = mutation({
       await adjustTagPostCounts(ctx, tenantKey, args.tags, 1)
     }
 
-    return await ctx.db.get(post._id)
+    const updatedPost = await ctx.db.get(post._id)
+    await applyListingStatDelta(ctx, post, updatedPost)
+    return updatedPost
   }
 })
 
@@ -1226,6 +1215,7 @@ export const remove = mutation({
     const tenantKey = post.tenantId || post.organizationId || identity.tenantId
     await adjustCategoryPostCount(ctx, post.categoryDocId ?? post.categoryId, -1)
     await adjustTagPostCounts(ctx, tenantKey, post.tags, -1)
+    await applyListingStatDelta(ctx, post, null)
 
     await ctx.db.delete(post._id)
     return true

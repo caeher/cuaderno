@@ -6,9 +6,11 @@ import type {
   UpdateCategoryInput,
   UpdateTagInput,
 } from "../entities"
+import type { PageRequest, PageResult } from "../pagination"
 
 export interface CategoryRepository {
   findAll(): Promise<Category[]>
+  findPage(request?: PageRequest): Promise<PageResult<Category>>
   findById(id: string): Promise<Category | null>
   findBySlug(slug: string, organizationId?: string): Promise<Category | null>
   findByOrganization(organizationId: string): Promise<Category[]>
@@ -19,6 +21,7 @@ export interface CategoryRepository {
 
 export interface TagRepository {
   findAll(): Promise<Tag[]>
+  findPage(request?: PageRequest): Promise<PageResult<Tag>>
   findById(id: string): Promise<Tag | null>
   findBySlug(slug: string, organizationId?: string): Promise<Tag | null>
   findByOrganization(organizationId: string): Promise<Tag[]>

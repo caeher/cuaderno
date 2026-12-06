@@ -6,6 +6,7 @@ import {
   removeCommentHandler,
   removeOrphanedLegacyInternalHandler,
 } from "@/convex/comments"
+import { asPageable } from "../pageable-query"
 
 type FixtureTable = "users" | "posts" | "comments" | "commentRateLimits"
 type FixtureDoc = Record<string, unknown> & { _id: string; _creationTime: number }
@@ -32,8 +33,10 @@ function fixturePost(input: {
 function makeContext(userId: string | null, tenantId: string | null, records: Record<FixtureTable, FixtureDoc[]>) {
   const db = {
     query(table: FixtureTable) {
+      const rows = records[table]
+      if (!rows) throw new Error(`Tabla no disponible: ${table}`)
       return {
-        collect: async () => records[table],
+        ...asPageable(() => rows),
         withIndex(_index: string, build: (q: IndexBuilder) => IndexBuilder) {
           const filters: Array<[string, unknown]> = []
           const builder: IndexBuilder = {
@@ -43,11 +46,7 @@ function makeContext(userId: string | null, tenantId: string | null, records: Re
             },
           }
           build(builder)
-          const matching = () => records[table].filter((doc) => filters.every(([field, value]) => doc[field] === value))
-          return {
-            collect: async () => matching(),
-            first: async () => matching()[0] ?? null,
-          }
+          return asPageable(() => rows.filter((doc) => filters.every(([field, value]) => doc[field] === value)))
         },
       }
     },
@@ -294,7 +293,7 @@ export async function runCommentMutationSecurityTests(): Promise<{
     await removeOrphanedLegacyInternalHandler(ownerA, { id: legacyOrphan._id })
     assert(!records.comments.some((comment) => comment._id === legacyOrphan._id), "la reparación interna elimina el huérfano legacy")
 
-    const safePublicComments = await getCommentsForPostHandler(anonymous, { postId: "posts:published-a" })
+    const safePublicComments = (await getCommentsForPostHandler(anonymous, { postId: "posts:published-a" })).page
     assert(
       safePublicComments.every((comment) =>
         Object.keys(comment).sort().join(",") === "authorAvatarUrl,authorName,content,createdAt"

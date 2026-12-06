@@ -262,6 +262,7 @@ export default defineSchema({
   })
     .index("by_post", ["postId", "createdAt"])
     .index("by_post_doc", ["postDocId", "createdAt"])
+    .index("by_tenant_and_createdAt", ["tenantId", "createdAt"])
     .index("by_legacy_id", ["legacyId"]),
 
   /**
@@ -272,6 +273,22 @@ export default defineSchema({
     actorId: v.string(),
     timestamps: v.array(v.number()),
   }).index("by_tenant_actor", ["tenantId", "actorId"]),
+
+  /**
+   * Totales editoriales por ámbito. `complete` solo queda en true después de
+   * recorrer el índice completo; las páginas visibles no se usan como total.
+   */
+  listingStats: defineTable({
+    scopeKey: v.string(),
+    complete: v.boolean(),
+    publishedCount: v.number(),
+    draftCount: v.number(),
+    scheduledCount: v.number(),
+    totalViews: v.number(),
+    totalLikes: v.number(),
+    totalComments: v.number(),
+    totalReadingTime: v.number(),
+  }).index("by_scope", ["scopeKey"]),
 
   /**
    * Colección: TenantTemplates (Plantillas visuales activas a nivel de tenant)

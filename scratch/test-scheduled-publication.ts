@@ -131,6 +131,17 @@ function createMemory(posts: Row[]) {
             collect: async () => matches(),
             take: async (limit: number) => matches().slice(0, limit),
             first: async () => matches()[0] ?? null,
+            order() {
+              return this
+            },
+            paginate: async (opts: { numItems: number; cursor: string | null }) => {
+              const parsed = opts.cursor ? Number.parseInt(opts.cursor, 10) : 0
+              const offset = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+              const page = matches().slice(offset, offset + opts.numItems)
+              const next = offset + page.length
+              const isDone = next >= matches().length
+              return { page, isDone, continueCursor: isDone ? "" : String(next) }
+            },
           }
         },
       }
@@ -219,7 +230,8 @@ async function runTests() {
   assert(memory.posts.find((row) => row._id === "posts:a")?.publishedAt === firstPublishedAt, "Repetir el cron conserva publishedAt")
   assert(memory.posts.find((row) => row._id === "posts:a")?.views === 3, "Publicar no duplica contadores")
 
-  const hidden = await listPublishedHandler({ db: memory.db } as unknown as QueryCtx)
+  const hiddenPage = await listPublishedHandler({ db: memory.db } as unknown as QueryCtx)
+  const hidden = hiddenPage.page
   assert(hidden.some((item) => item.slug === "a") && hidden.every((item) => item.status === "published"), "El feed público solo ve el artículo ya publicado")
   assert(!hidden.some((item) => item.slug === "later" || item.slug === "legacy"), "Futuro y legado no aparecen en el feed")
   const visible = hidden.find((item) => item.slug === "a")

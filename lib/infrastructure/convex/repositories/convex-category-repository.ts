@@ -4,14 +4,29 @@ import type {
   CreateCategoryInput,
   UpdateCategoryInput,
 } from "@/lib/domain/entities"
+import type { PageRequest, PageResult } from "@/lib/domain/pagination"
 import type { CategoryRepository } from "@/lib/domain/repositories"
 import { convexMutation, convexQuery } from "../client"
 import { convexDocToCategory } from "../mappers"
+import { collectConvexPages, paginationOpts, toPageResult, type ConvexPage } from "../page"
 
 export class ConvexCategoryRepository implements CategoryRepository {
+  async findPage(request?: PageRequest): Promise<PageResult<Category>> {
+    const opts = paginationOpts(request)
+    const result = (await convexQuery(api.categories.list, {
+      paginationOpts: opts,
+    })) as ConvexPage<unknown>
+    return toPageResult(result, opts.numItems, convexDocToCategory)
+  }
+
   async findAll(): Promise<Category[]> {
-    const docs = await convexQuery(api.categories.list)
-    return (docs || []).map(convexDocToCategory)
+    return collectConvexPages(
+      (cursor) =>
+        convexQuery(api.categories.list, {
+          paginationOpts: paginationOpts({ cursor }),
+        }) as Promise<ConvexPage<unknown>>,
+      convexDocToCategory
+    )
   }
 
   async findById(id: string): Promise<Category | null> {
@@ -28,10 +43,14 @@ export class ConvexCategoryRepository implements CategoryRepository {
   }
 
   async findByOrganization(organizationId: string): Promise<Category[]> {
-    const docs = await convexQuery(api.categories.getByOrganization, {
-      organizationId,
-    })
-    return (docs || []).map(convexDocToCategory)
+    return collectConvexPages(
+      (cursor) =>
+        convexQuery(api.categories.getByOrganization, {
+          organizationId,
+          paginationOpts: paginationOpts({ cursor }),
+        }) as Promise<ConvexPage<unknown>>,
+      convexDocToCategory
+    )
   }
 
   async create(input: CreateCategoryInput & { id?: string }): Promise<Category> {

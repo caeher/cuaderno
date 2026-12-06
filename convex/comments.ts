@@ -1,8 +1,12 @@
 import { v } from "convex/values"
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
+import { paginationOptsValidator } from "convex/server"
 import { getTenantIdentity, requireTenantAuth } from "./lib/auth"
 import { findDocById, getCurrentIsoTimestamp } from "./lib/helpers"
+import { applyListingStatDelta } from "./lib/listingStats"
+import { readIndexPage } from "./lib/readIndexPage"
+import { paginateMergedStreams, resolvePageSize, type MergeStream } from "../lib/domain/pagination"
 import { assertCanReadEditorialPost } from "./lib/post-access"
 
 const publicCommentValidator = v.object({
@@ -91,78 +95,177 @@ function toPublicComment(comment: Doc<"comments">) {
   }
 }
 
-export async function getCommentsForPostHandler(ctx: QueryCtx, args: { postId: string }) {
-  const post = await findDocById(ctx.db, "posts", args.postId)
-  if (!post || post.status !== "published") return []
+const commentPageValidator = v.object({
+  page: v.array(publicCommentValidator),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+})
 
-  const keys = new Set([post._id as string, ...(post.legacyId ? [post.legacyId] : [])])
-  const commentsById = new Map<string, Doc<"comments">>()
-  for (const key of keys) {
-    const comments = await ctx.db
-      .query("comments")
-      .withIndex("by_post", (q) => q.eq("postId", key))
-      .collect()
-    for (const comment of comments) commentsById.set(comment._id, comment)
+function commentStream(
+  ctx: QueryCtx,
+  run: (cursor: string | null) => Promise<{ page: Doc<"comments">[]; isDone: boolean; continueCursor: string }>
+): MergeStream<Doc<"comments">> {
+  return {
+    async fetchNext(cursor) {
+      const batch = await run(cursor)
+      return { item: batch.page[0] ?? null, continueCursor: batch.continueCursor || null, isDone: batch.isDone }
+    },
+    sortKey: (comment) => comment.createdAt,
+    id: (comment) => comment._id,
+    load: async (id) => ctx.db.get(id as Doc<"comments">["_id"]),
+  }
+}
+
+export async function getCommentsForPostHandler(
+  ctx: QueryCtx,
+  args: { postId: string; paginationOpts?: { numItems: number; cursor: string | null } }
+) {
+  const post = await findDocById(ctx.db, "posts", args.postId)
+  const pageSize = resolvePageSize(args.paginationOpts?.numItems, 20)
+  if (!post || post.status !== "published") {
+    return { page: [], isDone: true, continueCursor: "" }
   }
 
-  const commentsByDoc = await ctx.db
-    .query("comments")
-    .withIndex("by_post_doc", (q) => q.eq("postDocId", post._id))
-    .collect()
-  for (const comment of commentsByDoc) commentsById.set(comment._id, comment)
-
-  return Array.from(commentsById.values())
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map(toPublicComment)
+  const keys = [...new Set([post._id as string, ...(post.legacyId ? [post.legacyId] : [])])]
+  const streams = [
+    commentStream(ctx, (cursor) =>
+      readIndexPage(
+        ctx.db.query("comments").withIndex("by_post_doc", (q) => q.eq("postDocId", post._id)),
+        "desc",
+        { numItems: 1, cursor }
+      )
+    ),
+    ...keys.map((key) =>
+      commentStream(ctx, (cursor) =>
+        readIndexPage(
+          ctx.db.query("comments").withIndex("by_post", (q) => q.eq("postId", key)),
+          "desc",
+          { numItems: 1, cursor }
+        )
+      )
+    ),
+  ]
+  const merged = await paginateMergedStreams(
+    streams,
+    { cursor: args.paginationOpts?.cursor ?? null, pageSize },
+    () => true
+  )
+  return {
+    page: merged.items.map(toPublicComment),
+    isDone: merged.isDone,
+    continueCursor: merged.continueCursor ?? "",
+  }
 }
 
 export const getByPostId = query({
-  args: { postId: v.string() },
-  returns: v.array(publicCommentValidator),
+  args: { postId: v.string(), paginationOpts: paginationOptsValidator },
+  returns: commentPageValidator,
   handler: getCommentsForPostHandler,
 })
 
-export async function getEditorialCommentsForPostHandler(ctx: QueryCtx, args: { postId: string }) {
+const editorialCommentPageValidator = v.object({
+  page: v.array(editorialCommentValidator),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+})
+
+function toEditorialComment(comment: Doc<"comments">) {
+  return {
+    id: comment._id,
+    postId: comment.postId,
+    authorName: comment.authorName,
+    ...(comment.authorAvatarUrl ? { authorAvatarUrl: comment.authorAvatarUrl } : {}),
+    ...(comment.authorEmail ? { authorEmail: comment.authorEmail } : {}),
+    ...(comment.authorUserId ? { authorUserId: comment.authorUserId } : {}),
+    content: comment.content,
+    createdAt: comment.createdAt,
+  }
+}
+
+export async function getEditorialCommentsForPostHandler(
+  ctx: QueryCtx,
+  args: { postId: string; paginationOpts?: { numItems: number; cursor: string | null } }
+) {
   const post = await findDocById(ctx.db, "posts", args.postId)
-  if (!post) return []
+  const pageSize = resolvePageSize(args.paginationOpts?.numItems, 20)
+  if (!post) return { page: [], isDone: true, continueCursor: "" }
 
   const identity = await requireTenantAuth(ctx)
   await assertCanReadEditorialPost(ctx, identity, post)
 
-  const keys = new Set([post._id as string, ...(post.legacyId ? [post.legacyId] : [])])
-  const commentsById = new Map<string, Doc<"comments">>()
-  for (const key of keys) {
-    const comments = await ctx.db
-      .query("comments")
-      .withIndex("by_post", (q) => q.eq("postId", key))
-      .collect()
-    for (const comment of comments) commentsById.set(comment._id, comment)
+  const keys = [...new Set([post._id as string, ...(post.legacyId ? [post.legacyId] : [])])]
+  const streams = [
+    commentStream(ctx, (cursor) =>
+      readIndexPage(
+        ctx.db.query("comments").withIndex("by_post_doc", (q) => q.eq("postDocId", post._id)),
+        "desc",
+        { numItems: 1, cursor }
+      )
+    ),
+    ...keys.map((key) =>
+      commentStream(ctx, (cursor) =>
+        readIndexPage(
+          ctx.db.query("comments").withIndex("by_post", (q) => q.eq("postId", key)),
+          "desc",
+          { numItems: 1, cursor }
+        )
+      )
+    ),
+  ]
+  const merged = await paginateMergedStreams(
+    streams,
+    { cursor: args.paginationOpts?.cursor ?? null, pageSize },
+    () => true
+  )
+  return {
+    page: merged.items.map(toEditorialComment),
+    isDone: merged.isDone,
+    continueCursor: merged.continueCursor ?? "",
   }
-
-  const commentsByDoc = await ctx.db
-    .query("comments")
-    .withIndex("by_post_doc", (q) => q.eq("postDocId", post._id))
-    .collect()
-  for (const comment of commentsByDoc) commentsById.set(comment._id, comment)
-
-  return Array.from(commentsById.values())
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((comment) => ({
-      id: comment._id,
-      postId: comment.postId,
-      authorName: comment.authorName,
-      ...(comment.authorAvatarUrl ? { authorAvatarUrl: comment.authorAvatarUrl } : {}),
-      ...(comment.authorEmail ? { authorEmail: comment.authorEmail } : {}),
-      ...(comment.authorUserId ? { authorUserId: comment.authorUserId } : {}),
-      content: comment.content,
-      createdAt: comment.createdAt,
-    }))
 }
 
 export const getEditorialByPostId = query({
-  args: { postId: v.string() },
-  returns: v.array(editorialCommentValidator),
+  args: { postId: v.string(), paginationOpts: paginationOptsValidator },
+  returns: editorialCommentPageValidator,
   handler: getEditorialCommentsForPostHandler,
+})
+
+export const listByTenant = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    postId: v.optional(v.string()),
+    text: v.optional(v.string()),
+    direction: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
+  },
+  returns: editorialCommentPageValidator,
+  handler: async (ctx, args) => {
+    const identity = await requireTenantAuth(ctx)
+    if (args.postId) {
+      return await getEditorialCommentsForPostHandler(ctx, {
+        postId: args.postId,
+        paginationOpts: args.paginationOpts,
+      })
+    }
+    const text = args.text?.trim().toLowerCase() ?? ""
+    const direction = args.direction ?? "desc"
+    const indexed = await readIndexPage(
+      ctx.db.query("comments").withIndex("by_tenant_and_createdAt", (q) => q.eq("tenantId", identity.tenantId)),
+      direction,
+      {
+        numItems: resolvePageSize(args.paginationOpts.numItems, 20),
+        cursor: args.paginationOpts.cursor,
+      },
+      text
+        ? (comment) =>
+            comment.content.toLowerCase().includes(text) || comment.authorName.toLowerCase().includes(text)
+        : undefined
+    )
+    return {
+      page: indexed.page.map(toEditorialComment),
+      isDone: indexed.isDone,
+      continueCursor: indexed.isDone ? "" : indexed.continueCursor,
+    }
+  },
 })
 
 export const create = mutation({
@@ -232,9 +335,12 @@ export async function createCommentHandler(ctx: MutationCtx, args: CreateComment
     createdAt,
   })
 
+  const beforeCount = post
   await ctx.db.patch(post._id, {
     comments: (post.comments || 0) + 1,
   })
+  const afterCount = await ctx.db.get(post._id)
+  await applyListingStatDelta(ctx, beforeCount, afterCount)
 
   return {
     authorName,
@@ -265,9 +371,12 @@ export async function removeCommentHandler(ctx: MutationCtx, args: { id: string 
       throw new Error("Acceso denegado: el comentario no coincide con el tenant de la publicación.")
     }
     await assertCanReadEditorialPost(ctx, identity, post)
+    const beforeCount = post
     await ctx.db.patch(post._id, {
       comments: Math.max(0, (post.comments || 1) - 1),
     })
+    const afterCount = await ctx.db.get(post._id)
+    await applyListingStatDelta(ctx, beforeCount, afterCount)
   } else if (!comment.tenantId) {
     throw new Error("Comentario huérfano legacy: debe repararse mediante la operación interna controlada.")
   } else if (identity.tenantId !== comment.tenantId) {

@@ -4,6 +4,7 @@ import {
   decideScheduledPublication,
   canonicalizeUtcInstant,
 } from "../../lib/domain/scheduled-publication"
+import { applyListingStatDelta } from "./listingStats"
 
 export type ScheduledPublishBatchResult = {
   scanned: number
@@ -72,6 +73,8 @@ export async function publishDueScheduledPostsHandler(
           publishedAt: decision.publishedAt,
           updatedAt: decision.updatedAt,
         })
+        const publishedPost = await ctx.db.get(fresh._id)
+        await applyListingStatDelta(ctx, fresh, publishedPost)
         published += 1
         break
       default: {

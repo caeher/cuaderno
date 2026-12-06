@@ -1,7 +1,10 @@
+import { paginationOptsValidator } from "convex/server"
 import { v, type Infer } from "convex/values"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import { requireTenantAuth } from "./lib/auth"
 import { findDocById, getCurrentIsoDate } from "./lib/helpers"
+import { readIndexPage } from "./lib/readIndexPage"
+import { resolvePageSize } from "../lib/domain/pagination"
 import type { Doc } from "./_generated/dataModel"
 import {
   socialLinksValidator,
@@ -102,14 +105,32 @@ export function toPublicAuthor(user: {
   }
 }
 
-export async function listPublicHandler(ctx: QueryCtx) {
-  const users = await ctx.db.query("users").collect()
-  return users.map(toPublicAuthor)
+const publicAuthorPageValidator = v.object({
+  page: v.array(publicAuthorValidator),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+})
+
+export async function listPublicHandler(
+  ctx: QueryCtx,
+  args: { paginationOpts?: { numItems: number; cursor: string | null } } = {}
+) {
+  const pageSize = resolvePageSize(args.paginationOpts?.numItems, 24)
+  const indexed = await readIndexPage(
+    ctx.db.query("users"),
+    "desc",
+    { numItems: pageSize, cursor: args.paginationOpts?.cursor ?? null }
+  )
+  return {
+    page: indexed.page.map(toPublicAuthor),
+    isDone: indexed.isDone,
+    continueCursor: indexed.isDone ? "" : indexed.continueCursor,
+  }
 }
 
 export const listPublic = query({
-  args: {},
-  returns: v.array(publicAuthorValidator),
+  args: { paginationOpts: paginationOptsValidator },
+  returns: publicAuthorPageValidator,
   handler: listPublicHandler,
 })
 

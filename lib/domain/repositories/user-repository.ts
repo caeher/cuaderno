@@ -5,6 +5,7 @@ import type {
   UpdateUserInput,
   User,
 } from "../entities"
+import type { PageRequest, PageResult } from "../pagination"
 
 export interface SyncFromClerkInput {
   clerkUserId: string
@@ -16,6 +17,7 @@ export interface SyncFromClerkInput {
 
 export interface UserRepository {
   findAllPublic(): Promise<PublicAuthor[]>
+  findPublicPage(request?: PageRequest): Promise<PageResult<PublicAuthor>>
   findById(id: string): Promise<User | null>
   findCurrent(): Promise<User | null>
   findPublicByUsername(username: string): Promise<PublicAuthor | null>
