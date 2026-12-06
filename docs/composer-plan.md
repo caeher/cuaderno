@@ -171,7 +171,7 @@ Estas no las puede resolver quien implemente; son de producto o de cuenta.
 
 1. **Proveedor de búsqueda web** para el research de #16. No hay ninguno en el repo.
 2. **Presupuesto mensual** y el límite duro a configurar en OpenAI.
-3. ~~**Qué pasa con un artículo generado que el usuario abandona**~~ → **DECIDIDO:** retención de 90 días, y la purga borra **solo sesiones en estado terminal**. Una sesión activa no se borra sola por vieja que sea. El post generado no se toca: es del usuario y vive por su cuenta. La mutation `purgeExpiredSessions` está implementada, pero **el cron que la dispara NO se incluyó**: un job diario que borra datos no entra a una aplicación que ya está en producción antes de que Composer exista y haya algo que purgar. Registrarlo en `convex/crons.ts` es el último paso de #20, cuando el feature flag se encienda.
+3. ~~**Qué pasa con un artículo generado que el usuario abandona**~~ → **DECIDIDO:** retención de 90 días, y la purga borra **solo sesiones en estado terminal**. Una sesión activa no se borra sola por vieja que sea. El post generado no se toca: es del usuario y vive por su cuenta. El cron diario `purge-expired-composer-sessions` en `convex/crons.ts` llama a `purgeExpiredSessions` a las 04:00 UTC, en lotes de 50, leyendo el índice `by_expires`.
 4. **Idiomas soportados** en la primera versión. El producto es español; el research útil suele ser en inglés.
 5. **`gpt-5.6-luna` y `gpt-image-1-mini`** son los valores que documenta el epic. Confirmar que están disponibles en la cuenta antes de fijarlos como default.
 
@@ -194,11 +194,11 @@ Estas no las puede resolver quien implemente; son de producto o de cuenta.
 El camino feliz está orquestado en mutations (`enqueueJob` + `advanceSessionForJob` + `transitionSession`). Tras research la sesión vuelve a `awaiting_confirmation` para revisar fuentes; «Comenzar redacción» avanza a `drafting`. Composer se oculta en el panel cuando el tenant no está habilitado.
 
 - **#14**: SDK de OpenAI en servidor, modelos por entorno, `store: false`, moderación y `aiUsageEvents`.
-- **#15**: 6 tablas con `tenantId` e índice `by_tenant`, máquina de estados validada en mutations, jobs idempotentes/cancelables, retención 90 días.
+- **#15**: 6 tablas con `tenantId` e índice `by_tenant`, máquina de estados validada en mutations, jobs idempotentes/cancelables, retención 90 días con cron diario.
 - **#16**: Web Search solo en research, `max_tool_calls` = `OPENAI_MAX_RESEARCH_QUERIES`, fuentes con URL canónica y claims; 0 fuentes → `failed`.
 - **#17**: Redacción sin Web Search, validación TipTap, citas 1:1 contra `composerSources` en runtime, handoff `draft` idempotente.
 - **#18**: Portada opcional (`wantsCoverImage !== false` por defecto), Convex Storage, alt WCAG &lt;125. El post solo tiene `coverUrl` (no hay campo de alt en `posts`). Imágenes adicionales (`wantsExtraImages`) quedan fuera de esta versión.
 - **#19**: Panel `/panel/composer` con brief, timeline, revisión y handoff. La entrada de nav permanece visible; la página y las actions se bloquean si `COMPOSER_ENABLED` o el kill switch lo apagan.
 - **#20**: `pnpm test:ai`, kill switch, canary, `aiMetrics.ts`, [composer-support-guide.md](./composer-support-guide.md).
 
-**Épica #13 implementada en local.** El rollout sigue dependiendo de `COMPOSER_ENABLED=true` en Convex y de confirmar modelos/presupuesto en la cuenta OpenAI. El epic en GitHub permanece abierto hasta esa activación operativa.
+**Épica #13 cubierta en código.** El cron de retención está registrado. El rollout sigue apagado hasta que un operador ponga `COMPOSER_ENABLED=true` en Convex y confirme modelos y presupuesto en la cuenta de OpenAI. Apagar el flag no borra sesiones.
